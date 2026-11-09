@@ -177,19 +177,25 @@ actor E621APIClient {
     }
 
     /// Adds a post to the authenticated user's favorites (`POST /favorites.json`)
-    func addFavorite(postId: Int) async throws -> E621Post {
+    func addFavorite(postId: Int) async throws -> E621Post? {
         let request = try makeRequest(
             path: "/favorites.json",
             method: "POST",
             requireAuth: true,
             formBody: ["post_id": String(postId)]
         )
-        let (data, _) = try await performData(for: request)
         do {
-            let decoded = try JSONDecoder().decode(SinglePostResponse.self, from: data)
-            return decoded.post
-        } catch {
-            throw E621APIError.decodingError(error)
+            let (data, _) = try await performData(for: request)
+            if let wrapped = try? JSONDecoder().decode(SinglePostResponse.self, from: data) {
+                return wrapped.post
+            }
+            if let direct = try? JSONDecoder().decode(E621Post.self, from: data) {
+                return direct
+            }
+            return nil
+        } catch let E621APIError.httpError(statusCode, message)
+            where statusCode == 422 && message.localizedCaseInsensitiveContains("already favorited") {
+            return nil
         }
     }
 
@@ -240,8 +246,8 @@ actor E621APIClient {
         }
         let request = try makeRequest(path: "/favorites.json", queryItems: [URLQueryItem(name: "limit", value: "1")], requireAuth: true)
         let (data, _) = try await performData(for: request)
-        let decoded = try JSONDecoder().decode(PostsResponse.self, from: data)
-        return decoded.posts.count
+        let decoded = try? JSONDecoder().decode(PostsResponse.self, from: data)
+        return decoded?.posts.count ?? 1
     }
 
     /// Downloads raw media data concurrently with the proper User-Agent header

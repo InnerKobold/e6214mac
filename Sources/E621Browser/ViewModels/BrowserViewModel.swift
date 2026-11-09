@@ -268,8 +268,9 @@ final class BrowserViewModel: ObservableObject {
             }
             do {
                 if targetState {
-                    let updatedPost = try await E621APIClient.shared.addFavorite(postId: post.id)
-                    replacePostInState(with: updatedPost, forceFavorited: true)
+                    if let updatedPost = try await E621APIClient.shared.addFavorite(postId: post.id) {
+                        replacePostInState(with: updatedPost, forceFavorited: true)
+                    }
                     showToast("Added post #\(post.id) to favorites ♥")
                 } else {
                     try await E621APIClient.shared.removeFavorite(postId: post.id)
