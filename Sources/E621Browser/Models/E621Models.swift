@@ -43,6 +43,7 @@ enum PostRatingFilter: String, CaseIterable, Identifiable {
 
 enum PostSortOrder: String, CaseIterable, Identifiable {
     case newest = "Newest"
+    case hot = "Hot"
     case score = "Highest Score"
     case favorites = "Most Favorited"
     case random = "Random"
@@ -53,6 +54,7 @@ enum PostSortOrder: String, CaseIterable, Identifiable {
     var tagQuery: String? {
         switch self {
         case .newest: return nil
+        case .hot: return "order:hot"
         case .score: return "order:score"
         case .favorites: return "order:favcount"
         case .random: return "order:random"
