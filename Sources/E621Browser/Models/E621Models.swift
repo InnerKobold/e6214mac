@@ -61,6 +61,39 @@ enum PostSortOrder: String, CaseIterable, Identifiable {
     }
 }
 
+enum FilenameFormatPreset: String, CaseIterable, Identifiable, Codable {
+    case md5 = "md5"
+    case postId = "id"
+    case artistAndId = "artist_id"
+    case artistAndMd5 = "artist_md5"
+    case idArtistCharacter = "id_artist_character"
+    case custom = "custom"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .md5: return "MD5 Hash (Default) — {md5}.{ext}"
+        case .postId: return "Post ID — {id}.{ext}"
+        case .artistAndId: return "Artist + Post ID — {artist}_{id}.{ext}"
+        case .artistAndMd5: return "Artist + MD5 Hash — {artist}_{md5}.{ext}"
+        case .idArtistCharacter: return "Post ID + Artist + Character — {id}_{artist}_{character}.{ext}"
+        case .custom: return "Custom Template…"
+        }
+    }
+
+    var templateString: String {
+        switch self {
+        case .md5: return "{md5}"
+        case .postId: return "{id}"
+        case .artistAndId: return "{artist}_{id}"
+        case .artistAndMd5: return "{artist}_{md5}"
+        case .idArtistCharacter: return "{id}_{artist}_{character}"
+        case .custom: return "{md5}"
+        }
+    }
+}
+
 // MARK: - Post Response Wrappers
 
 private struct LossyDecodableElement<T: Decodable>: Decodable {
@@ -271,9 +304,42 @@ struct E621Post: Codable, Identifiable, Hashable {
     }
 
     var suggestedFilename: String {
-        let artists = tags.artist.filter { $0 != "conditional_dnp" }.prefix(2).joined(separator: "_")
-        let suffix = artists.isEmpty ? "" : "_\(artists)"
-        return "e621_\(id)\(suffix).\(fileExtension)"
+        AppSettings.shared.formattedFilename(for: self)
+    }
+
+    func formattedFilename(preset: FilenameFormatPreset, customTemplate: String) -> String {
+        let md5Token = (file.md5?.isEmpty == false) ? file.md5! : "post_\(id)"
+        let cleanArtists = tags.artist.filter { $0 != "conditional_dnp" && $0 != "sound_warning" }
+        let artistToken = cleanArtists.isEmpty ? "unknown_artist" : cleanArtists.prefix(2).joined(separator: "_")
+        let charToken = tags.character.isEmpty ? "character" : tags.character.prefix(2).joined(separator: "_")
+        let speciesToken = tags.species.isEmpty ? "species" : tags.species.prefix(2).joined(separator: "_")
+        let copyrightToken = tags.copyright.isEmpty ? "copyright" : tags.copyright.prefix(1).joined(separator: "_")
+
+        let template = (preset == .custom)
+            ? (customTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{md5}" : customTemplate.trimmingCharacters(in: .whitespacesAndNewlines))
+            : preset.templateString
+
+        var base = template
+            .replacingOccurrences(of: "{md5}", with: md5Token)
+            .replacingOccurrences(of: "{id}", with: String(id))
+            .replacingOccurrences(of: "{artist}", with: artistToken)
+            .replacingOccurrences(of: "{character}", with: charToken)
+            .replacingOccurrences(of: "{species}", with: speciesToken)
+            .replacingOccurrences(of: "{copyright}", with: copyrightToken)
+            .replacingOccurrences(of: "{rating}", with: rating.lowercased())
+            .replacingOccurrences(of: "{score}", with: String(score.total))
+            .replacingOccurrences(of: ".{ext}", with: "")
+            .replacingOccurrences(of: "{ext}", with: fileExtension)
+
+        // Sanitize invalid filesystem characters
+        let invalidChars = CharacterSet(charactersIn: "/:\\?%*|\"<>")
+        base = base.components(separatedBy: invalidChars).joined(separator: "_")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ._"))
+
+        if base.isEmpty {
+            base = md5Token
+        }
+        return "\(base).\(fileExtension)"
     }
 }
 

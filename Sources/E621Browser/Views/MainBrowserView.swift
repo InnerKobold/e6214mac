@@ -3,6 +3,7 @@ import SwiftUI
 struct MainBrowserView: View {
     @ObservedObject var viewModel: BrowserViewModel
     @ObservedObject var settings = AppSettings.shared
+    @StateObject private var massDownloaderVM = MassDownloaderViewModel()
     @ViewState private var showInspector: Bool = true
     @ViewState private var hoveredPostId: Int? = nil
     @FocusState private var isSearchFieldFocused: Bool
@@ -13,8 +14,14 @@ struct MainBrowserView: View {
                 .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 260)
         } detail: {
             HSplitView {
-                centerFeedColumn
-                    .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+                Group {
+                    if viewModel.sidebarSelection == .massDownloader {
+                        MassDownloaderView(downloaderVM: massDownloaderVM, browserVM: viewModel)
+                    } else {
+                        centerFeedColumn
+                    }
+                }
+                .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
 
                 if showInspector {
                     if let selected = viewModel.selectedPost {
@@ -121,6 +128,17 @@ struct MainBrowserView: View {
                             Image(systemName: "lock.fill")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                NavigationLink(value: SidebarDestination.massDownloader) {
+                    HStack {
+                        Label("Mass Downloader", systemImage: "arrow.down.to.line.circle.fill")
+                        Spacer()
+                        if massDownloaderVM.isRunning {
+                            ProgressView()
+                                .controlSize(.mini)
                         }
                     }
                 }
@@ -243,6 +261,16 @@ struct MainBrowserView: View {
                     viewModel.performSearch()
                 }
                 .buttonStyle(.borderedProminent)
+
+                Button {
+                    massDownloaderVM.tagQuery = viewModel.effectiveQuery
+                    massDownloaderVM.ratingFilter = viewModel.ratingFilter
+                    massDownloaderVM.sortOrder = viewModel.sortOrder
+                    viewModel.sidebarSelection = .massDownloader
+                } label: {
+                    Image(systemName: "arrow.down.to.line")
+                }
+                .help("Open Mass Downloader with current search tags")
 
                 if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     let isSaved = settings.isSavedSearch(viewModel.searchText)

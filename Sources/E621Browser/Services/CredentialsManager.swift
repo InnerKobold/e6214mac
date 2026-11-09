@@ -9,6 +9,8 @@ final class AppSettings: ObservableObject {
     private let keychainService = "com.evanlands.E621Browser"
     private let keychainAccount = "e621_api_key"
 
+    @Published var selectedSettingsTab: Int = 0
+
     @Published var username: String {
         didSet {
             defaults.set(username.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "e621_username")
@@ -46,6 +48,36 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var filenamePreset: FilenameFormatPreset {
+        didSet {
+            defaults.set(filenamePreset.rawValue, forKey: "e621_filename_preset")
+        }
+    }
+
+    @Published var customFilenameTemplate: String {
+        didSet {
+            defaults.set(customFilenameTemplate, forKey: "e621_custom_filename_template")
+        }
+    }
+
+    @Published var createSubfolderForBatch: Bool {
+        didSet {
+            defaults.set(createSubfolderForBatch, forKey: "e621_batch_subfolder")
+        }
+    }
+
+    @Published var skipExistingFiles: Bool {
+        didSet {
+            defaults.set(skipExistingFiles, forKey: "e621_skip_existing")
+        }
+    }
+
+    @Published var maxConcurrentDownloads: Int {
+        didSet {
+            defaults.set(maxConcurrentDownloads, forKey: "e621_max_concurrent_downloads")
+        }
+    }
+
     @Published var savedSearches: [String] {
         didSet {
             defaults.set(savedSearches, forKey: "e621_saved_searches")
@@ -66,13 +98,45 @@ final class AppSettings: ObservableObject {
 
     var downloadDirectoryURL: URL {
         if !downloadDirectoryPath.isEmpty {
-            let url = URL(fileURLWithPath: (downloadDirectoryPath as NSString).expandingTildeInPath)
+            let expanded = (downloadDirectoryPath as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: url.path) {
                 return url
             }
         }
         return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory())
+    }
+
+    func formattedFilename(for post: E621Post) -> String {
+        post.formattedFilename(preset: filenamePreset, customTemplate: customFilenameTemplate)
+    }
+
+    var sampleFilenamePreview: String {
+        let template = (filenamePreset == .custom)
+            ? (customFilenameTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{md5}" : customFilenameTemplate.trimmingCharacters(in: .whitespacesAndNewlines))
+            : filenamePreset.templateString
+
+        var base = template
+            .replacingOccurrences(of: "{md5}", with: "9e107d9d372bb6826bd81d3542a419d6")
+            .replacingOccurrences(of: "{id}", with: "4829104")
+            .replacingOccurrences(of: "{artist}", with: "example_artist")
+            .replacingOccurrences(of: "{character}", with: "fox_mccloud")
+            .replacingOccurrences(of: "{species}", with: "canine")
+            .replacingOccurrences(of: "{copyright}", with: "star_fox")
+            .replacingOccurrences(of: "{rating}", with: "s")
+            .replacingOccurrences(of: "{score}", with: "245")
+            .replacingOccurrences(of: ".{ext}", with: "")
+            .replacingOccurrences(of: "{ext}", with: "png")
+
+        let invalidChars = CharacterSet(charactersIn: "/:\\?%*|\"<>")
+        base = base.components(separatedBy: invalidChars).joined(separator: "_")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ._"))
+        if base.isEmpty {
+            base = "9e107d9d372bb6826bd81d3542a419d6"
+        }
+        return "\(base).png"
     }
 
     private init() {
@@ -92,6 +156,30 @@ final class AppSettings: ObservableObject {
         }
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? "~/Downloads"
         self.downloadDirectoryPath = defaults.string(forKey: "e621_download_dir") ?? defaultDownloads
+
+        if let rawPreset = defaults.string(forKey: "e621_filename_preset"),
+           let parsedPreset = FilenameFormatPreset(rawValue: rawPreset) {
+            self.filenamePreset = parsedPreset
+        } else {
+            self.filenamePreset = .md5
+        }
+        self.customFilenameTemplate = defaults.string(forKey: "e621_custom_filename_template") ?? "{md5}"
+
+        if defaults.object(forKey: "e621_batch_subfolder") != nil {
+            self.createSubfolderForBatch = defaults.bool(forKey: "e621_batch_subfolder")
+        } else {
+            self.createSubfolderForBatch = false
+        }
+
+        if defaults.object(forKey: "e621_skip_existing") != nil {
+            self.skipExistingFiles = defaults.bool(forKey: "e621_skip_existing")
+        } else {
+            self.skipExistingFiles = true
+        }
+
+        let savedConcurrent = defaults.integer(forKey: "e621_max_concurrent_downloads")
+        self.maxConcurrentDownloads = savedConcurrent > 0 ? savedConcurrent : 4
+
         self.savedSearches = defaults.stringArray(forKey: "e621_saved_searches") ?? [
             "order:rank",
             "order:favcount rating:s",

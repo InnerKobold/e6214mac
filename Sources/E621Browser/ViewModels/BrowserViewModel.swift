@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 enum SidebarDestination: Hashable {
     case browse
     case favorites
+    case massDownloader
     case savedSearch(String)
 }
 
@@ -95,7 +96,7 @@ final class BrowserViewModel: ObservableObject {
         case .savedSearch(let query):
             searchText = query
             Task { await loadPosts(resetPage: true) }
-        case .none:
+        case .massDownloader, .none:
             break
         }
     }
