@@ -142,9 +142,11 @@ struct MassDownloaderView: View {
                     Text("320 files (1 page)").tag(320)
                     Text("500 files").tag(500)
                     Text("1,000 files").tag(1000)
+                    Divider()
+                    Text("No Limit (All Matching)").tag(0)
                 }
                 .controlSize(.small)
-                .frame(width: 175)
+                .frame(width: 205)
                 .disabled(downloaderVM.isRunning)
 
                 Stepper("Start Page: \(downloaderVM.startPage)", value: $downloaderVM.startPage, in: 1...750)

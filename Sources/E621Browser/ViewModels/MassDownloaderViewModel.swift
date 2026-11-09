@@ -137,7 +137,8 @@ final class MassDownloaderViewModel: ObservableObject {
         totalBytesDownloaded = 0
 
         let query = effectiveQuery
-        let targetLimit = max(1, maxPostsLimit)
+        let isUnlimited = (maxPostsLimit <= 0)
+        let targetLimit = isUnlimited ? Int.max : maxPostsLimit
         let initialPage = max(1, startPage)
         let settings = AppSettings.shared
 
@@ -159,125 +160,128 @@ final class MassDownloaderViewModel: ObservableObject {
         statusHeadline = "Fetching matching posts for \"\(query.isEmpty ? "latest uploads" : query)\"…"
 
         batchTask = Task {
-            var collectedPosts: [E621Post] = []
-            var page = initialPage
-
-            // Step 1: Fetch matching posts across pages up to targetLimit
-            while collectedPosts.count < targetLimit && !Task.isCancelled {
-                let remaining = targetLimit - collectedPosts.count
-                let perPage = min(320, max(remaining, 25))
-                statusHeadline = "Fetching page \(page) (\(collectedPosts.count)/\(targetLimit) posts found)…"
-
-                do {
-                    let pagePosts = try await E621APIClient.shared.fetchPosts(tags: query, page: page, limit: perPage)
-                    if pagePosts.isEmpty {
-                        break
-                    }
-                    let usable = pagePosts.filter { $0.resolvedFileURL != nil }
-                    for post in usable where collectedPosts.count < targetLimit {
-                        if !collectedPosts.contains(where: { $0.id == post.id }) {
-                            collectedPosts.append(post)
-                        }
-                    }
-                    if pagePosts.count < perPage {
-                        break
-                    }
-                    page += 1
-                } catch {
-                    statusHeadline = "Error fetching posts: \(error.localizedDescription)"
-                    isRunning = false
-                    return
-                }
-            }
-
-            guard !Task.isCancelled else {
-                statusHeadline = "Download cancelled."
-                isRunning = false
-                return
-            }
-
-            if collectedPosts.isEmpty {
-                statusHeadline = "No matching downloadable posts found for \"\(query)\"."
-                isRunning = false
-                return
-            }
-
-            // Step 2: Build queue items with configured filename format (default: MD5)
             let preset = settings.filenamePreset
             let customTemplate = settings.customFilenameTemplate
             let skipExisting = settings.skipExistingFiles
             let concurrency = max(1, min(8, settings.maxConcurrentDownloads))
 
-            self.items = collectedPosts.map { post in
-                BatchDownloadItem(
-                    id: post.id,
-                    post: post,
-                    targetFilename: post.formattedFilename(preset: preset, customTemplate: customTemplate),
-                    status: .queued
-                )
+            var seenPostIds: Set<Int> = []
+            var page = initialPage
+
+            // Fetch and download page-by-page so even "No Limit" starts saving files immediately
+            while self.items.count < targetLimit && page <= 750 && !Task.isCancelled {
+                let remaining = targetLimit - self.items.count
+                let perPage = isUnlimited ? 320 : min(320, max(remaining, 25))
+                let limitLabel = isUnlimited ? "No Limit" : "limit \(targetLimit)"
+                statusHeadline = "Fetching page \(page) (\(self.items.count) queued, \(limitLabel))…"
+
+                let pagePosts: [E621Post]
+                do {
+                    pagePosts = try await E621APIClient.shared.fetchPosts(tags: query, page: page, limit: perPage)
+                } catch {
+                    statusHeadline = "Error fetching page \(page): \(error.localizedDescription)"
+                    isRunning = false
+                    return
+                }
+
+                guard !Task.isCancelled else { break }
+
+                if pagePosts.isEmpty {
+                    break
+                }
+
+                let usable = pagePosts.filter { $0.resolvedFileURL != nil }
+                var newBatchStartIndex = self.items.count
+                var addedInPage = 0
+
+                for post in usable where self.items.count < targetLimit {
+                    if seenPostIds.insert(post.id).inserted {
+                        let newItem = BatchDownloadItem(
+                            id: post.id,
+                            post: post,
+                            targetFilename: post.formattedFilename(preset: preset, customTemplate: customTemplate),
+                            status: .queued
+                        )
+                        self.items.append(newItem)
+                        addedInPage += 1
+                    }
+                }
+
+                if addedInPage > 0 {
+                    let batchEndIndex = self.items.count
+                    statusHeadline = "Page \(page): Downloading files (\(downloadedCount + skippedCount)/\(self.items.count) processed)…"
+
+                    await withTaskGroup(of: Void.self) { @MainActor group in
+                        var nextIndex = newBatchStartIndex
+
+                        @MainActor
+                        func launchNext() {
+                            guard nextIndex < batchEndIndex, !Task.isCancelled else { return }
+                            let currentIdx = nextIndex
+                            let item = self.items[currentIdx]
+                            nextIndex += 1
+
+                            self.items[currentIdx].status = .downloading
+
+                            group.addTask { [targetFolder, skipExisting] in
+                                let destinationURL = targetFolder.appendingPathComponent(item.targetFilename)
+
+                                if skipExisting && FileManager.default.fileExists(atPath: destinationURL.path) {
+                                    await MainActor.run {
+                                        self.items[currentIdx].status = .skippedExists(destinationURL)
+                                        self.skippedCount += 1
+                                    }
+                                    return
+                                }
+
+                                guard let mediaURL = item.post.resolvedFileURL else {
+                                    await MainActor.run {
+                                        self.items[currentIdx].status = .failed("Missing URL")
+                                        self.failedCount += 1
+                                    }
+                                    return
+                                }
+
+                                do {
+                                    let data = try await E621APIClient.shared.downloadMediaData(from: mediaURL)
+                                    try data.write(to: destinationURL, options: .atomic)
+                                    await MainActor.run {
+                                        self.items[currentIdx].status = .saved(destinationURL)
+                                        self.downloadedCount += 1
+                                        self.totalBytesDownloaded += Int64(data.count)
+                                    }
+                                } catch {
+                                    await MainActor.run {
+                                        self.items[currentIdx].status = .failed(error.localizedDescription)
+                                        self.failedCount += 1
+                                    }
+                                }
+                            }
+                        }
+
+                        for _ in 0..<min(concurrency, batchEndIndex - newBatchStartIndex) {
+                            launchNext()
+                        }
+
+                        while await group.next() != nil {
+                            if !Task.isCancelled {
+                                launchNext()
+                            }
+                        }
+                    }
+                    _ = newBatchStartIndex
+                }
+
+                if pagePosts.count < perPage {
+                    break
+                }
+                page += 1
             }
 
-            statusHeadline = "Downloading \(items.count) files to \(targetFolder.lastPathComponent)…"
-
-            // Step 3: Process queue with bounded concurrency
-            await withTaskGroup(of: Void.self) { @MainActor group in
-                var nextIndex = 0
-
-                @MainActor
-                func launchNext() {
-                    guard nextIndex < self.items.count, !Task.isCancelled else { return }
-                    let currentIdx = nextIndex
-                    let item = self.items[currentIdx]
-                    nextIndex += 1
-
-                    self.items[currentIdx].status = .downloading
-
-                    group.addTask { [targetFolder, skipExisting] in
-                        let destinationURL = targetFolder.appendingPathComponent(item.targetFilename)
-
-                        if skipExisting && FileManager.default.fileExists(atPath: destinationURL.path) {
-                            await MainActor.run {
-                                self.items[currentIdx].status = .skippedExists(destinationURL)
-                                self.skippedCount += 1
-                            }
-                            return
-                        }
-
-                        guard let mediaURL = item.post.resolvedFileURL else {
-                            await MainActor.run {
-                                self.items[currentIdx].status = .failed("Missing URL")
-                                self.failedCount += 1
-                            }
-                            return
-                        }
-
-                        do {
-                            let data = try await E621APIClient.shared.downloadMediaData(from: mediaURL)
-                            try data.write(to: destinationURL, options: .atomic)
-                            await MainActor.run {
-                                self.items[currentIdx].status = .saved(destinationURL)
-                                self.downloadedCount += 1
-                                self.totalBytesDownloaded += Int64(data.count)
-                            }
-                        } catch {
-                            await MainActor.run {
-                                self.items[currentIdx].status = .failed(error.localizedDescription)
-                                self.failedCount += 1
-                            }
-                        }
-                    }
-                }
-
-                // Seed initial concurrent tasks
-                for _ in 0..<min(concurrency, self.items.count) {
-                    launchNext()
-                }
-
-                while await group.next() != nil {
-                    if !Task.isCancelled {
-                        launchNext()
-                    }
-                }
+            if self.items.isEmpty && !Task.isCancelled {
+                statusHeadline = "No matching downloadable posts found for \"\(query)\"."
+                isRunning = false
+                return
             }
 
             if Task.isCancelled {
