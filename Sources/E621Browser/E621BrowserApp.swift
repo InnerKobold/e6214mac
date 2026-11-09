@@ -1,0 +1,109 @@
+import SwiftUI
+import AppKit
+import Combine
+
+final class StateBox<Value>: ObservableObject {
+    @Published var value: Value
+    init(_ value: Value) {
+        self.value = value
+    }
+}
+
+/// Property wrapper backed by `@StateObject` so local view state updates reliably on CommandLineTools SDK without requiring `SwiftUIMacros`.
+@MainActor
+@propertyWrapper
+struct ViewState<Value>: DynamicProperty {
+    @StateObject private var box: StateBox<Value>
+
+    init(wrappedValue: Value) {
+        _box = StateObject(wrappedValue: StateBox(wrappedValue))
+    }
+
+    var wrappedValue: Value {
+        get { box.value }
+        nonmutating set { box.value = newValue }
+    }
+
+    var projectedValue: Binding<Value> {
+        Binding(
+            get: { box.value },
+            set: { box.value = $0 }
+        )
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        if let icnsURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let iconImage = NSImage(contentsOf: icnsURL) {
+            NSApp.applicationIconImage = iconImage
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
+@main
+struct E621BrowserApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var viewModel = BrowserViewModel()
+
+    var body: some Scene {
+        WindowGroup("e621 Browser") {
+            MainBrowserView(viewModel: viewModel)
+                .frame(minWidth: 960, minHeight: 620)
+        }
+        .defaultSize(width: 1280, height: 820)
+        .commands {
+            CommandMenu("Post") {
+                Button(
+                    viewModel.selectedPost?.isFavorited == true ? "Remove Selected Post from Favorites" : "Add Selected Post to Favorites"
+                ) {
+                    if let post = viewModel.selectedPost {
+                        viewModel.toggleFavorite(for: post)
+                    }
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(viewModel.selectedPost == nil)
+
+                Button("Quick Save Selected Post") {
+                    if let post = viewModel.selectedPost {
+                        viewModel.downloadPost(post, promptForLocation: false)
+                    }
+                }
+                .keyboardShortcut("s", modifiers: [.command])
+                .disabled(viewModel.selectedPost == nil)
+
+                Button("Save Selected Post As…") {
+                    if let post = viewModel.selectedPost {
+                        viewModel.downloadPost(post, promptForLocation: true)
+                    }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(viewModel.selectedPost == nil)
+
+                Divider()
+
+                Button("Select Previous Post") {
+                    viewModel.selectPreviousPost()
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.option])
+                .disabled(viewModel.posts.isEmpty)
+
+                Button("Select Next Post") {
+                    viewModel.selectNextPost()
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.option])
+                .disabled(viewModel.posts.isEmpty)
+            }
+        }
+
+        Settings {
+            SettingsView()
+        }
+    }
+}

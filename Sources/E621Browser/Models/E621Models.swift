@@ -1,0 +1,558 @@
+import Foundation
+import SwiftUI
+
+// MARK: - API Host & Filters
+
+enum E621Host: String, CaseIterable, Identifiable, Codable {
+    case e621 = "e621.net"
+    case e926 = "e926.net"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .e621: return "e621.net (All Ratings)"
+        case .e926: return "e926.net (Safe Only)"
+        }
+    }
+
+    var baseURL: URL {
+        URL(string: "https://\(rawValue)")!
+    }
+}
+
+enum PostRatingFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case safe = "Safe"
+    case questionable = "Questionable"
+    case explicit = "Explicit"
+    case safeQuestionable = "Safe + Questionable"
+
+    var id: String { rawValue }
+
+    var tagQuery: String? {
+        switch self {
+        case .all: return nil
+        case .safe: return "rating:s"
+        case .questionable: return "rating:q"
+        case .explicit: return "rating:e"
+        case .safeQuestionable: return "-rating:e"
+        }
+    }
+}
+
+enum PostSortOrder: String, CaseIterable, Identifiable {
+    case newest = "Newest"
+    case score = "Highest Score"
+    case favorites = "Most Favorited"
+    case random = "Random"
+    case oldest = "Oldest"
+
+    var id: String { rawValue }
+
+    var tagQuery: String? {
+        switch self {
+        case .newest: return nil
+        case .score: return "order:score"
+        case .favorites: return "order:favcount"
+        case .random: return "order:random"
+        case .oldest: return "order:id_asc"
+        }
+    }
+}
+
+// MARK: - Post Response Wrappers
+
+private struct LossyDecodableElement<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws {
+        self.value = try? T(from: decoder)
+    }
+}
+
+struct PostsResponse: Decodable {
+    let posts: [E621Post]
+
+    enum CodingKeys: String, CodingKey {
+        case posts
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawElements = try container.decode([LossyDecodableElement<E621Post>].self, forKey: .posts)
+        self.posts = rawElements.compactMap(\.value)
+    }
+}
+
+struct SinglePostResponse: Decodable {
+    let post: E621Post
+}
+
+// MARK: - Post Model
+
+struct E621Post: Codable, Identifiable, Hashable {
+    let id: Int
+    let createdAt: String?
+    let updatedAt: String?
+    let file: PostFile
+    let preview: PostPreview
+    let sample: PostSample
+    let score: PostScore
+    let tags: PostTags
+    let rating: String
+    var favCount: Int
+    var isFavorited: Bool
+    let relationships: PostRelationships
+    let pools: [Int]
+    let sources: [String]
+    let description: String
+    let duration: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case file, preview, sample, score, tags, rating
+        case favCount = "fav_count"
+        case isFavorited = "is_favorited"
+        case relationships, pools, sources, description, duration
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(Int.self, forKey: .id)
+        self.createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
+        self.updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
+        self.file = (try? c.decodeIfPresent(PostFile.self, forKey: .file)) ?? PostFile()
+        self.preview = (try? c.decodeIfPresent(PostPreview.self, forKey: .preview)) ?? PostPreview()
+        self.sample = (try? c.decodeIfPresent(PostSample.self, forKey: .sample)) ?? PostSample()
+        self.score = (try? c.decodeIfPresent(PostScore.self, forKey: .score)) ?? PostScore()
+        self.tags = (try? c.decodeIfPresent(PostTags.self, forKey: .tags)) ?? PostTags()
+        self.rating = (try? c.decodeIfPresent(String.self, forKey: .rating)) ?? "e"
+        self.favCount = (try? c.decodeIfPresent(Int.self, forKey: .favCount)) ?? 0
+        self.isFavorited = (try? c.decodeIfPresent(Bool.self, forKey: .isFavorited)) ?? false
+        self.relationships = (try? c.decodeIfPresent(PostRelationships.self, forKey: .relationships)) ?? PostRelationships()
+        self.pools = (try? c.decodeIfPresent([Int].self, forKey: .pools)) ?? []
+        self.sources = (try? c.decodeIfPresent([String].self, forKey: .sources)) ?? []
+        self.description = (try? c.decodeIfPresent(String.self, forKey: .description)) ?? ""
+        self.duration = try? c.decodeIfPresent(Double.self, forKey: .duration)
+    }
+
+    static func == (lhs: E621Post, rhs: E621Post) -> Bool {
+        lhs.id == rhs.id && lhs.isFavorited == rhs.isFavorited && lhs.favCount == rhs.favCount
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(isFavorited)
+        hasher.combine(favCount)
+    }
+
+    // MARK: - Computed Helpers
+
+    var ratingDisplay: String {
+        switch rating.lowercased() {
+        case "s": return "Safe"
+        case "q": return "Questionable"
+        case "e": return "Explicit"
+        default: return rating.uppercased()
+        }
+    }
+
+    var ratingShort: String {
+        rating.uppercased()
+    }
+
+    var ratingColor: Color {
+        switch rating.lowercased() {
+        case "s": return .green
+        case "q": return .orange
+        case "e": return .red
+        default: return .secondary
+        }
+    }
+
+    var fileExtension: String {
+        (file.ext ?? "jpg").lowercased()
+    }
+
+    var isVideo: Bool {
+        fileExtension == "webm" || fileExtension == "mp4"
+    }
+
+    var isAnimatedGif: Bool {
+        fileExtension == "gif"
+    }
+
+    var isFlash: Bool {
+        fileExtension == "swf"
+    }
+
+    /// Reconstructs the static1.e621.net URL from MD5 if the API omitted `url` due to anonymous default filters
+    var resolvedFileURL: URL? {
+        if let urlString = file.url, !urlString.isEmpty, let url = URL(string: urlString) {
+            return url
+        }
+        guard let md5 = file.md5, md5.count >= 4, let ext = file.ext, !ext.isEmpty else {
+            return nil
+        }
+        let prefix1 = String(md5.prefix(2))
+        let start2 = md5.index(md5.startIndex, offsetBy: 2)
+        let end2 = md5.index(md5.startIndex, offsetBy: 4)
+        let prefix2 = String(md5[start2..<end2])
+        return URL(string: "https://static1.e621.net/data/\(prefix1)/\(prefix2)/\(md5).\(ext)")
+    }
+
+    var resolvedSampleURL: URL? {
+        if let urlString = sample.url, !urlString.isEmpty, let url = URL(string: urlString) {
+            return url
+        }
+        if let md5 = file.md5, md5.count >= 4, sample.has == true {
+            let prefix1 = String(md5.prefix(2))
+            let start2 = md5.index(md5.startIndex, offsetBy: 2)
+            let end2 = md5.index(md5.startIndex, offsetBy: 4)
+            let prefix2 = String(md5[start2..<end2])
+            return URL(string: "https://static1.e621.net/data/sample/\(prefix1)/\(prefix2)/\(md5).jpg")
+        }
+        return resolvedFileURL
+    }
+
+    var resolvedPreviewURL: URL? {
+        if let urlString = preview.url, !urlString.isEmpty, let url = URL(string: urlString) {
+            return url
+        }
+        guard let md5 = file.md5, md5.count >= 4 else {
+            return nil
+        }
+        let prefix1 = String(md5.prefix(2))
+        let start2 = md5.index(md5.startIndex, offsetBy: 2)
+        let end2 = md5.index(md5.startIndex, offsetBy: 4)
+        let prefix2 = String(md5[start2..<end2])
+        return URL(string: "https://static1.e621.net/data/preview/\(prefix1)/\(prefix2)/\(md5).jpg")
+    }
+
+    /// Returns an MP4 alternate URL if e621 provides one for WebM posts
+    var mp4VideoURL: URL? {
+        if fileExtension == "mp4", let url = resolvedFileURL {
+            return url
+        }
+        if let alternates = sample.alternates {
+            if let variant = alternates.variants?["mp4"],
+               let urlStr = variant.urls?.compactMap({ $0 }).first,
+               let url = URL(string: urlStr) {
+                return url
+            }
+            for key in ["720p", "480p", "original"] {
+                if let sampleAlt = alternates.samples?[key],
+                   let urlStr = sampleAlt.urls?.compactMap({ $0 }).first(where: { $0.hasSuffix(".mp4") }),
+                   let url = URL(string: urlStr) {
+                    return url
+                }
+            }
+        }
+        return nil
+    }
+
+    var artistSummary: String {
+        let artists = tags.artist.filter { $0 != "conditional_dnp" && $0 != "sound_warning" }
+        if artists.isEmpty {
+            return "Unknown Artist"
+        }
+        return artists.joined(separator: ", ")
+    }
+
+    var formattedFileSize: String {
+        guard let size = file.size, size > 0 else { return "Unknown size" }
+        return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+
+    var dimensionsText: String {
+        "\(file.width) × \(file.height)"
+    }
+
+    var suggestedFilename: String {
+        let artists = tags.artist.filter { $0 != "conditional_dnp" }.prefix(2).joined(separator: "_")
+        let suffix = artists.isEmpty ? "" : "_\(artists)"
+        return "e621_\(id)\(suffix).\(fileExtension)"
+    }
+}
+
+struct PostFile: Codable, Hashable {
+    let width: Int
+    let height: Int
+    let ext: String?
+    let size: Int?
+    let md5: String?
+    let url: String?
+
+    init(width: Int = 0, height: Int = 0, ext: String? = nil, size: Int? = nil, md5: String? = nil, url: String? = nil) {
+        self.width = width
+        self.height = height
+        self.ext = ext
+        self.size = size
+        self.md5 = md5
+        self.url = url
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.width = (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
+        self.height = (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
+        self.ext = try? c.decodeIfPresent(String.self, forKey: .ext)
+        self.size = try? c.decodeIfPresent(Int.self, forKey: .size)
+        self.md5 = try? c.decodeIfPresent(String.self, forKey: .md5)
+        self.url = try? c.decodeIfPresent(String.self, forKey: .url)
+    }
+}
+
+struct PostPreview: Codable, Hashable {
+    let width: Int
+    let height: Int
+    let url: String?
+
+    init(width: Int = 0, height: Int = 0, url: String? = nil) {
+        self.width = width
+        self.height = height
+        self.url = url
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.width = (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
+        self.height = (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
+        self.url = try? c.decodeIfPresent(String.self, forKey: .url)
+    }
+}
+
+struct PostSample: Codable, Hashable {
+    let has: Bool?
+    let width: Int?
+    let height: Int?
+    let url: String?
+    let alternates: SampleAlternates?
+
+    init(has: Bool? = nil, width: Int? = nil, height: Int? = nil, url: String? = nil, alternates: SampleAlternates? = nil) {
+        self.has = has
+        self.width = width
+        self.height = height
+        self.url = url
+        self.alternates = alternates
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.has = try? c.decodeIfPresent(Bool.self, forKey: .has)
+        self.width = try? c.decodeIfPresent(Int.self, forKey: .width)
+        self.height = try? c.decodeIfPresent(Int.self, forKey: .height)
+        self.url = try? c.decodeIfPresent(String.self, forKey: .url)
+        self.alternates = try? c.decodeIfPresent(SampleAlternates.self, forKey: .alternates)
+    }
+}
+
+struct SampleAlternates: Codable, Hashable {
+    let has: Bool?
+    let samples: [String: AlternateMediaItem]?
+    let variants: [String: AlternateMediaItem]?
+}
+
+struct AlternateMediaItem: Codable, Hashable {
+    let fps: Double?
+    let codec: String?
+    let size: Int?
+    let width: Int?
+    let height: Int?
+    let urls: [String?]?
+}
+
+struct PostScore: Codable, Hashable {
+    let up: Int
+    let down: Int
+    let total: Int
+
+    init(up: Int = 0, down: Int = 0, total: Int = 0) {
+        self.up = up
+        self.down = down
+        self.total = total
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.up = (try? c.decodeIfPresent(Int.self, forKey: .up)) ?? 0
+        self.down = (try? c.decodeIfPresent(Int.self, forKey: .down)) ?? 0
+        self.total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
+    }
+}
+
+struct PostTags: Codable, Hashable {
+    let general: [String]
+    let artist: [String]
+    let copyright: [String]
+    let character: [String]
+    let species: [String]
+    let invalid: [String]
+    let meta: [String]
+    let lore: [String]
+
+    init(
+        general: [String] = [],
+        artist: [String] = [],
+        copyright: [String] = [],
+        character: [String] = [],
+        species: [String] = [],
+        invalid: [String] = [],
+        meta: [String] = [],
+        lore: [String] = []
+    ) {
+        self.general = general
+        self.artist = artist
+        self.copyright = copyright
+        self.character = character
+        self.species = species
+        self.invalid = invalid
+        self.meta = meta
+        self.lore = lore
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.general = (try? c.decodeIfPresent([String].self, forKey: .general)) ?? []
+        self.artist = (try? c.decodeIfPresent([String].self, forKey: .artist)) ?? []
+        self.copyright = (try? c.decodeIfPresent([String].self, forKey: .copyright)) ?? []
+        self.character = (try? c.decodeIfPresent([String].self, forKey: .character)) ?? []
+        self.species = (try? c.decodeIfPresent([String].self, forKey: .species)) ?? []
+        self.invalid = (try? c.decodeIfPresent([String].self, forKey: .invalid)) ?? []
+        self.meta = (try? c.decodeIfPresent([String].self, forKey: .meta)) ?? []
+        self.lore = (try? c.decodeIfPresent([String].self, forKey: .lore)) ?? []
+    }
+
+    var categorizedList: [(category: TagCategory, tags: [String])] {
+        var result: [(TagCategory, [String])] = []
+        if !artist.isEmpty { result.append((.artist, artist)) }
+        if !copyright.isEmpty { result.append((.copyright, copyright)) }
+        if !character.isEmpty { result.append((.character, character)) }
+        if !species.isEmpty { result.append((.species, species)) }
+        if !general.isEmpty { result.append((.general, general)) }
+        if !lore.isEmpty { result.append((.lore, lore)) }
+        if !meta.isEmpty { result.append((.meta, meta)) }
+        return result
+    }
+}
+
+enum TagCategory: String, CaseIterable, Identifiable {
+    case artist = "Artist"
+    case copyright = "Copyright"
+    case character = "Character"
+    case species = "Species"
+    case general = "General"
+    case lore = "Lore"
+    case meta = "Meta"
+
+    var id: String { rawValue }
+
+    var color: Color {
+        switch self {
+        case .artist: return Color(red: 0.95, green: 0.65, blue: 0.25)
+        case .copyright: return Color(red: 0.78, green: 0.42, blue: 0.95)
+        case .character: return Color(red: 0.25, green: 0.82, blue: 0.45)
+        case .species: return Color(red: 0.92, green: 0.38, blue: 0.35)
+        case .general: return Color(red: 0.35, green: 0.68, blue: 0.95)
+        case .lore: return Color(red: 0.20, green: 0.78, blue: 0.68)
+        case .meta: return Color.secondary
+        }
+    }
+}
+
+struct PostRelationships: Codable, Hashable {
+    let parentId: Int?
+    let hasChildren: Bool
+    let hasActiveChildren: Bool
+    let children: [Int]
+
+    enum CodingKeys: String, CodingKey {
+        case parentId = "parent_id"
+        case hasChildren = "has_children"
+        case hasActiveChildren = "has_active_children"
+        case children
+    }
+
+    init(parentId: Int? = nil, hasChildren: Bool = false, hasActiveChildren: Bool = false, children: [Int] = []) {
+        self.parentId = parentId
+        self.hasChildren = hasChildren
+        self.hasActiveChildren = hasActiveChildren
+        self.children = children
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.parentId = try? c.decodeIfPresent(Int.self, forKey: .parentId)
+        self.hasChildren = (try? c.decodeIfPresent(Bool.self, forKey: .hasChildren)) ?? false
+        self.hasActiveChildren = (try? c.decodeIfPresent(Bool.self, forKey: .hasActiveChildren)) ?? false
+        self.children = (try? c.decodeIfPresent([Int].self, forKey: .children)) ?? []
+    }
+}
+
+// MARK: - Tag Autocomplete Model
+
+struct AutocompleteTag: Codable, Identifiable, Hashable {
+    var id: String { name }
+    let name: String
+    let postCount: Int
+    let category: Int
+    let antecedentName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case postCount = "post_count"
+        case category
+        case antecedentName = "antecedent_name"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.postCount = (try? c.decodeIfPresent(Int.self, forKey: .postCount)) ?? 0
+        self.category = (try? c.decodeIfPresent(Int.self, forKey: .category)) ?? 0
+        self.antecedentName = try? c.decodeIfPresent(String.self, forKey: .antecedentName)
+    }
+
+    var categoryColor: Color {
+        switch category {
+        case 1: return TagCategory.artist.color
+        case 3: return TagCategory.copyright.color
+        case 4: return TagCategory.character.color
+        case 5: return TagCategory.species.color
+        case 7: return TagCategory.meta.color
+        case 8: return TagCategory.lore.color
+        default: return TagCategory.general.color
+        }
+    }
+}
+
+// MARK: - Pool Model
+
+struct E621Pool: Codable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let description: String?
+    let postIds: [Int]
+    let postCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, description
+        case postIds = "post_ids"
+        case postCount = "post_count"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(Int.self, forKey: .id)
+        self.name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Pool"
+        self.description = try? c.decodeIfPresent(String.self, forKey: .description)
+        self.postIds = (try? c.decodeIfPresent([Int].self, forKey: .postIds)) ?? []
+        self.postCount = (try? c.decodeIfPresent(Int.self, forKey: .postCount)) ?? 0
+    }
+
+    var formattedName: String {
+        name.replacingOccurrences(of: "_", with: " ")
+    }
+}

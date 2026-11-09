@@ -1,0 +1,16 @@
+# Swift Package Manager & Xcode build artifacts
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+
+# Built app bundle & temporary icon files
+E621Browser.app/
+AppIcon.iconset/
+DefaultIcon1024.png
+MaskedSquircle1024.png
+
+# macOS system files
+.DS_Store
