@@ -1,4 +1,4 @@
-# Swift Package Manager & Xcode build artifacts
+# Swift Package Manager & Xcode intermediate build artifacts
 .build/
 .swiftpm/
 DerivedData/
@@ -6,8 +6,7 @@ DerivedData/
 *.xcworkspace
 xcuserdata/
 
-# Built app bundle & temporary icon files
-E621Browser.app/
+# Temporary icon working files
 AppIcon.iconset/
 DefaultIcon1024.png
 MaskedSquircle1024.png
