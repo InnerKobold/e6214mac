@@ -10,6 +10,7 @@ struct PostThumbnailCard: View {
     let onQuickDownload: () -> Void
     let onSaveAs: () -> Void
 
+    @ObservedObject private var settings = AppSettings.shared
     @ViewState private var isHovered = false
     @ViewState private var loadHighResPreview = false
 
@@ -19,13 +20,31 @@ struct PostThumbnailCard: View {
             Color.clear
                 .aspectRatio(1.0, contentMode: .fit)
                 .overlay {
-                    if isHovered {
+                    if post.isAnimatedGif && settings.autoplayGifsInThumbnails {
+                        ZStack {
+                            if isHovered {
+                                Color(red: 0.04, green: 0.07, blue: 0.14)
+                            }
+                            AnimatedGifThumbnailView(
+                                gifURL: post.resolvedFileURL,
+                                previewURL: post.resolvedPreviewURL,
+                                contentMode: isHovered ? .fit : .fill
+                            )
+                        }
+                    } else if isHovered {
                         ZStack {
                             Color(red: 0.04, green: 0.07, blue: 0.14)
                             RemoteImageView(
-                                url: loadHighResPreview ? (post.resolvedSampleURL ?? post.resolvedPreviewURL) : post.resolvedPreviewURL,
+                                url: (!post.isVideo && loadHighResPreview) ? (post.resolvedSampleURL ?? post.resolvedPreviewURL) : post.resolvedPreviewURL,
                                 contentMode: .fit
                             )
+                            if post.isVideo && settings.playVideoOnThumbnailHover && loadHighResPreview,
+                               let videoURL = post.thumbnailVideoPreviewURL {
+                                ThumbnailVideoHoverView(
+                                    videoURL: videoURL,
+                                    muted: settings.muteHoverVideoPreview
+                                )
+                            }
                         }
                     } else {
                         RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)

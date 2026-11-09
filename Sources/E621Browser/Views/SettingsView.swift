@@ -110,6 +110,16 @@ struct SettingsView: View {
 
                 Toggle("Default to Sample Resolution in Viewer (Faster loading)", isOn: $settings.useSampleForViewing)
             }
+
+            Section("Thumbnail Media Playback") {
+                Toggle("Play videos (.webm / .mp4) in thumbnail on hover", isOn: $settings.playVideoOnThumbnailHover)
+
+                if settings.playVideoOnThumbnailHover {
+                    Toggle("Mute audio during thumbnail hover playback", isOn: $settings.muteHoverVideoPreview)
+                }
+
+                Toggle("Autoplay animated GIFs in thumbnails while browsing", isOn: $settings.autoplayGifsInThumbnails)
+            }
         }
         .formStyle(.grouped)
     }

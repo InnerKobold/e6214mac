@@ -288,6 +288,20 @@ struct E621Post: Codable, Identifiable, Hashable {
         return nil
     }
 
+    /// Best lightweight video URL for playing inside a hovered thumbnail (prefers 480p/720p sample for instant start)
+    var thumbnailVideoPreviewURL: URL? {
+        if let alternates = sample.alternates {
+            for key in ["480p", "720p"] {
+                if let sampleAlt = alternates.samples?[key],
+                   let urlStr = sampleAlt.urls?.compactMap({ $0 }).first,
+                   let url = URL(string: urlStr) {
+                    return url
+                }
+            }
+        }
+        return mp4VideoURL ?? resolvedFileURL
+    }
+
     var artistSummary: String {
         let artists = tags.artist.filter { $0 != "conditional_dnp" && $0 != "sound_warning" }
         if artists.isEmpty {

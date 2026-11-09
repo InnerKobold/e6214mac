@@ -42,6 +42,24 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var playVideoOnThumbnailHover: Bool {
+        didSet {
+            defaults.set(playVideoOnThumbnailHover, forKey: "e621_play_video_on_hover")
+        }
+    }
+
+    @Published var muteHoverVideoPreview: Bool {
+        didSet {
+            defaults.set(muteHoverVideoPreview, forKey: "e621_mute_hover_video")
+        }
+    }
+
+    @Published var autoplayGifsInThumbnails: Bool {
+        didSet {
+            defaults.set(autoplayGifsInThumbnails, forKey: "e621_autoplay_gifs_in_thumbnails")
+        }
+    }
+
     @Published var downloadDirectoryPath: String {
         didSet {
             defaults.set(downloadDirectoryPath, forKey: "e621_download_dir")
@@ -153,6 +171,21 @@ final class AppSettings: ObservableObject {
             self.useSampleForViewing = defaults.bool(forKey: "e621_use_sample")
         } else {
             self.useSampleForViewing = true
+        }
+        if defaults.object(forKey: "e621_play_video_on_hover") != nil {
+            self.playVideoOnThumbnailHover = defaults.bool(forKey: "e621_play_video_on_hover")
+        } else {
+            self.playVideoOnThumbnailHover = true
+        }
+        if defaults.object(forKey: "e621_mute_hover_video") != nil {
+            self.muteHoverVideoPreview = defaults.bool(forKey: "e621_mute_hover_video")
+        } else {
+            self.muteHoverVideoPreview = true
+        }
+        if defaults.object(forKey: "e621_autoplay_gifs_in_thumbnails") != nil {
+            self.autoplayGifsInThumbnails = defaults.bool(forKey: "e621_autoplay_gifs_in_thumbnails")
+        } else {
+            self.autoplayGifsInThumbnails = true
         }
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? "~/Downloads"
         self.downloadDirectoryPath = defaults.string(forKey: "e621_download_dir") ?? defaultDownloads
