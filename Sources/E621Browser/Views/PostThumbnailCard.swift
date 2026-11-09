@@ -4,6 +4,7 @@ import AppKit
 struct PostThumbnailCard: View {
     let post: E621Post
     let isSelected: Bool
+    let isHovered: Bool
     let isFavoriting: Bool
     let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
@@ -11,98 +12,97 @@ struct PostThumbnailCard: View {
     let onQuickDownload: () -> Void
     let onSaveAs: () -> Void
 
-    @ViewState private var isHovered = false
     @ViewState private var loadHighResPreview = false
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                if isHovered {
-                    // Blurred backdrop so non-square images fill the expanded frame cleanly
-                    RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .blur(radius: 14)
-                        .overlay(Color.black.opacity(0.35))
-                        .clipped()
+            // Strict 1:1 square container using Color.clear + .overlay + .clipped()
+            // so .fill images never overflow layout bounds or overlap adjacent grid rows
+            Color.clear
+                .aspectRatio(1.0, contentMode: .fit)
+                .overlay {
+                    ZStack {
+                        if isHovered {
+                            RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .blur(radius: 14)
+                                .overlay(Color.black.opacity(0.38))
 
-                    // Full uncropped aspect-ratio image (upgrades to sample resolution on hover)
-                    RemoteImageView(
-                        url: loadHighResPreview ? (post.resolvedSampleURL ?? post.resolvedPreviewURL) : post.resolvedPreviewURL,
-                        contentMode: .fit
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                }
-
-                // Top badges overlay
-                VStack {
-                    HStack(spacing: 5) {
-                        // Rating badge
-                        Text(post.ratingShort)
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(post.ratingColor.opacity(0.9), in: Capsule())
-
-                        if post.isVideo {
-                            Label(post.fileExtension.uppercased(), systemImage: "play.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.blue.opacity(0.88), in: Capsule())
-                        } else if post.isAnimatedGif {
-                            Text("GIF")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.purple.opacity(0.88), in: Capsule())
+                            RemoteImageView(
+                                url: loadHighResPreview ? (post.resolvedSampleURL ?? post.resolvedPreviewURL) : post.resolvedPreviewURL,
+                                contentMode: .fit
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                    }
+                }
+                .overlay {
+                    // Badges & quick-favorite overlay
+                    VStack {
+                        HStack(spacing: 5) {
+                            Text(post.ratingShort)
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(post.ratingColor.opacity(0.9), in: Capsule())
+
+                            if post.isVideo {
+                                Label(post.fileExtension.uppercased(), systemImage: "play.fill")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.blue.opacity(0.88), in: Capsule())
+                            } else if post.isAnimatedGif {
+                                Text("GIF")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.purple.opacity(0.88), in: Capsule())
+                            }
+
+                            Spacer()
+
+                            Button(action: onToggleFavorite) {
+                                Image(systemName: post.isFavorited ? "heart.fill" : "heart")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(post.isFavorited ? Color.pink : Color.white)
+                                    .padding(6)
+                                    .background(.black.opacity(0.55), in: Circle())
+                                    .scaleEffect(isFavoriting ? 0.85 : 1.0)
+                            }
+                            .buttonStyle(.plain)
+                            .opacity((isHovered || post.isFavorited) ? 1.0 : 0.0)
+                            .help(post.isFavorited ? "Remove from Favorites" : "Add to Favorites")
+                        }
+                        .padding(6)
 
                         Spacer()
 
-                        // Quick Favorite button on card
-                        Button(action: onToggleFavorite) {
-                            Image(systemName: post.isFavorited ? "heart.fill" : "heart")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(post.isFavorited ? Color.pink : Color.white)
-                                .padding(6)
-                                .background(.black.opacity(0.55), in: Circle())
-                                .scaleEffect(isFavoriting ? 0.85 : 1.0)
+                        if isHovered {
+                            HStack {
+                                Text(post.artistSummary)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(post.dimensionsText)
+                                    .font(.system(size: 9, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.9))
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 5))
+                            .padding(5)
                         }
-                        .buttonStyle(.plain)
-                        .opacity((isHovered || post.isFavorited) ? 1.0 : 0.0)
-                        .help(post.isFavorited ? "Remove from Favorites" : "Add to Favorites")
-                    }
-                    .padding(6)
-
-                    Spacer()
-
-                    if isHovered {
-                        HStack {
-                            Text(post.artistSummary)
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(post.dimensionsText)
-                                .font(.system(size: 9, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
-                        .padding(5)
-                        .transition(.opacity)
                     }
                 }
-            }
-            .aspectRatio(1.0, contentMode: .fit)
+                .clipped()
 
             // Bottom stats bar
             HStack(spacing: 10) {
@@ -136,29 +136,28 @@ struct PostThumbnailCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(
-                    isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.35) : Color.primary.opacity(0.1)),
+                    isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.4) : Color.primary.opacity(0.1)),
                     lineWidth: isSelected ? 3 : (isHovered ? 1.5 : 1)
                 )
         )
-        .scaleEffect(isHovered ? 1.26 : 1.0)
+        .scaleEffect(isHovered ? 1.18 : 1.0)
         .shadow(
             color: .black.opacity(isHovered ? 0.42 : 0.08),
-            radius: isHovered ? 16 : 3,
-            y: isHovered ? 8 : 2
+            radius: isHovered ? 14 : 3,
+            y: isHovered ? 6 : 2
         )
-        .zIndex(isHovered ? 100 : (isSelected ? 10 : 0))
+        .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isHovered)
         .contentShape(Rectangle())
         .onTapGesture {
             onSelect()
         }
         .onHover { hovering in
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.76)) {
-                isHovered = hovering
-            }
             onHoverChanged(hovering)
-            if hovering {
+        }
+        .onChange(of: isHovered) { _, nowHovered in
+            if nowHovered {
                 Task {
-                    try? await Task.sleep(for: .milliseconds(160))
+                    try? await Task.sleep(for: .milliseconds(150))
                     if isHovered {
                         loadHighResPreview = true
                     }

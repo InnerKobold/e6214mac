@@ -402,13 +402,14 @@ struct MainBrowserView: View {
                     }
 
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: viewModel.thumbnailSize, maximum: viewModel.thumbnailSize + 60), spacing: 14)],
-                        spacing: 14
+                        columns: [GridItem(.adaptive(minimum: viewModel.thumbnailSize, maximum: viewModel.thumbnailSize + 50), spacing: 16)],
+                        spacing: 16
                     ) {
                         ForEach(viewModel.posts) { post in
                             PostThumbnailCard(
                                 post: post,
                                 isSelected: viewModel.selectedPost?.id == post.id,
+                                isHovered: hoveredPostId == post.id,
                                 isFavoriting: viewModel.favoritingPostIds.contains(post.id),
                                 onHoverChanged: { hovering in
                                     if hovering {
@@ -437,6 +438,11 @@ struct MainBrowserView: View {
                         }
                     }
                     .padding(26)
+                    .onHover { insideGrid in
+                        if !insideGrid {
+                            hoveredPostId = nil
+                        }
+                    }
                 }
             }
         }
