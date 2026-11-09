@@ -58,34 +58,48 @@ struct PostDetailInspectorView: View {
             PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
                 .frame(minHeight: 280, idealHeight: 440)
 
-            // Bottom Pane: Actions, Metadata, Categorized Tags, Description
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    actionToolbar
-                    Divider()
-                    metadataGrid
+            // Bottom Pane: Liquid Glass Cards for Actions, Metadata, Categorized Tags, Description
+            ZStack {
+                LiquidGlassCanvasBackground()
 
-                    if post.relationships.parentId != nil || !post.relationships.children.isEmpty || !post.pools.isEmpty {
-                        relationshipsAndPoolsSection
-                        Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        actionToolbar
+                            .padding(12)
+                            .liquidGlassPanel(cornerRadius: 14, tint: .cyan, tintOpacity: 0.04)
+
+                        metadataGrid
+
+                        if post.relationships.parentId != nil || !post.relationships.children.isEmpty || !post.pools.isEmpty {
+                            relationshipsAndPoolsSection
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .liquidGlassPanel(cornerRadius: 14, tint: .purple, tintOpacity: 0.05)
+                        }
+
+                        categorizedTagsSection
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .liquidGlassPanel(cornerRadius: 14)
+
+                        if !post.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            descriptionSection
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .liquidGlassPanel(cornerRadius: 14)
+                        }
+
+                        if !post.sources.isEmpty {
+                            sourcesSection
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .liquidGlassPanel(cornerRadius: 14)
+                        }
                     }
-
-                    categorizedTagsSection
-
-                    if !post.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Divider()
-                        descriptionSection
-                    }
-
-                    if !post.sources.isEmpty {
-                        Divider()
-                        sourcesSection
-                    }
+                    .padding(14)
                 }
-                .padding(14)
             }
             .frame(minHeight: 220)
-            .background(Color(nsColor: .windowBackgroundColor))
         }
         .task(id: post.id) {
             useOriginalResolution = !AppSettings.shared.useSampleForViewing
@@ -111,7 +125,7 @@ struct PostDetailInspectorView: View {
 
                 Spacer()
 
-                // Primary Favorite Toggle Button
+                // Primary Liquid Glass Favorite Toggle Button
                 Button {
                     viewModel.toggleFavorite(for: post)
                 } label: {
@@ -120,9 +134,14 @@ struct PostDetailInspectorView: View {
                         systemImage: post.isFavorited ? "heart.fill" : "heart"
                     )
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(post.isFavorited ? .pink : .accentColor)
+                .buttonStyle(
+                    LiquidGlassButtonStyle(
+                        tint: post.isFavorited ? .pink : .cyan,
+                        isProminent: true
+                    )
+                )
                 .disabled(viewModel.favoritingPostIds.contains(post.id))
                 .keyboardShortcut("f", modifiers: [])
                 .help("Toggle Favorite (Shortcut: F)")
@@ -133,7 +152,9 @@ struct PostDetailInspectorView: View {
                     viewModel.downloadPost(post, promptForLocation: false)
                 } label: {
                     Label("Quick Save", systemImage: "arrow.down.circle.fill")
+                        .font(.caption.weight(.medium))
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
                 .disabled(viewModel.isDownloading)
                 .help("Save to \(AppSettings.shared.downloadDirectoryPath)")
 
@@ -141,7 +162,9 @@ struct PostDetailInspectorView: View {
                     viewModel.downloadPost(post, promptForLocation: true)
                 } label: {
                     Label("Save As…", systemImage: "folder")
+                        .font(.caption.weight(.medium))
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .secondary))
                 .disabled(viewModel.isDownloading)
 
                 Spacer()
@@ -170,6 +193,7 @@ struct PostDetailInspectorView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
+                        .font(.body)
                 }
                 .menuStyle(.borderlessButton)
                 .frame(width: 28)
@@ -178,7 +202,7 @@ struct PostDetailInspectorView: View {
     }
 
     private var metadataGrid: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             statBadge(
                 title: "Rating",
                 value: post.ratingDisplay,
@@ -197,7 +221,7 @@ struct PostDetailInspectorView: View {
             statBadge(
                 title: "File",
                 value: "\(post.dimensionsText) • \(post.fileExtension.uppercased()) (\(post.formattedFileSize))",
-                color: .secondary
+                color: .cyan
             )
         }
     }
@@ -212,9 +236,10 @@ struct PostDetailInspectorView: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassPanel(cornerRadius: 10, tint: color, tintOpacity: 0.06, shadowRadius: 6)
     }
 
     private var relationshipsAndPoolsSection: some View {
@@ -295,7 +320,7 @@ struct PostDetailInspectorView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    FlowLayout(spacing: 5) {
+                    FlowLayout(spacing: 6) {
                         ForEach(section.tags, id: \.self) { tag in
                             Menu {
                                 Button {
@@ -335,11 +360,11 @@ struct PostDetailInspectorView: View {
                                 }
                             } label: {
                                 Text(tag)
-                                    .font(.system(size: 11, weight: .medium))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(section.category.color)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(section.category.color.opacity(0.13), in: Capsule())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .liquidGlassCapsule(isActive: false, tint: section.category.color)
                             } primaryAction: {
                                 viewModel.searchForTag(tag)
                             }
@@ -360,9 +385,7 @@ struct PostDetailInspectorView: View {
             Text(post.description)
                 .font(.callout)
                 .textSelection(.enabled)
-                .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 

@@ -177,10 +177,10 @@ struct PostMediaViewer: View {
                     .toggleStyle(.button)
                     .controlSize(.small)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, 12)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .liquidGlassCapsule(isActive: false)
+                .padding(.bottom, 14)
             }
         }
         .onChange(of: post.id) { _, _ in

@@ -9,25 +9,32 @@ struct MassDownloaderView: View {
     @FocusState private var isTagFieldFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            configurationHeader
-            Divider()
-            settingsSummaryBar
-            Divider()
-            progressSection
-            Divider()
+        ZStack(alignment: .topLeading) {
+            LiquidGlassCanvasBackground()
 
-            ZStack(alignment: .topLeading) {
+            VStack(spacing: 12) {
+                configurationHeader
+                    .liquidGlassPanel(cornerRadius: 16, tint: .cyan, tintOpacity: 0.04)
+
+                settingsSummaryBar
+                    .liquidGlassPanel(cornerRadius: 14, tint: .blue, tintOpacity: 0.03, shadowRadius: 8)
+
+                progressSection
+                    .liquidGlassPanel(cornerRadius: 14, tint: .green, tintOpacity: 0.03, shadowRadius: 8)
+
                 queueListArea
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .liquidGlassPanel(cornerRadius: 16)
+            }
+            .padding(14)
 
-                if !downloaderVM.autocompleteSuggestions.isEmpty && isTagFieldFocused {
-                    autocompleteDropdown
-                        .padding(.leading, 16)
-                        .padding(.top, 4)
-                }
+            if !downloaderVM.autocompleteSuggestions.isEmpty && isTagFieldFocused {
+                autocompleteDropdown
+                    .padding(.leading, 32)
+                    .padding(.top, 102)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     // MARK: - Top Search & Batch Configuration
@@ -37,6 +44,7 @@ struct MassDownloaderView: View {
             HStack {
                 Label("Mass Tag Downloader", systemImage: "arrow.down.to.line.circle.fill")
                     .font(.title3.bold())
+                    .foregroundStyle(.primary)
 
                 Spacer()
 
@@ -47,16 +55,16 @@ struct MassDownloaderView: View {
                         downloaderVM.sortOrder = browserVM.sortOrder
                     } label: {
                         Label("Use Current Browse Search", systemImage: "arrow.uturn.down")
-                            .font(.caption)
+                            .font(.caption.weight(.medium))
                     }
-                    .controlSize(.small)
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
                 }
             }
 
             HStack(spacing: 10) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: "tag.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.cyan)
 
                     TextField(
                         "Enter e621 tags to mass download (e.g., wolf solo rating:s order:score)…",
@@ -85,31 +93,28 @@ struct MassDownloaderView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.primary.opacity(0.14), lineWidth: 1)
-                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .liquidGlassCapsule(isActive: isTagFieldFocused, tint: .cyan)
 
                 if downloaderVM.isRunning {
-                    Button(role: .destructive) {
+                    Button {
                         downloaderVM.cancelBatchDownload()
                     } label: {
                         Label("Stop Download", systemImage: "stop.fill")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .red, isProminent: true))
                 } else {
                     Button {
                         downloaderVM.startBatchDownload()
                     } label: {
                         Label("Start Mass Download", systemImage: "arrow.down.circle.fill")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
                 }
             }
 
@@ -156,7 +161,7 @@ struct MassDownloaderView: View {
                 Spacer()
             }
         }
-        .padding(16)
+        .padding(14)
     }
 
     // MARK: - Active Downloader Settings Banner
@@ -165,7 +170,7 @@ struct MassDownloaderView: View {
         HStack(spacing: 16) {
             HStack(spacing: 6) {
                 Image(systemName: "folder.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.cyan)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Download Location")
                         .font(.system(size: 10, weight: .bold))
@@ -200,22 +205,21 @@ struct MassDownloaderView: View {
                 NSWorkspace.shared.open(urlToOpen)
             } label: {
                 Label("Open in Finder", systemImage: "folder")
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
             }
-            .controlSize(.small)
+            .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
 
             Button {
                 settings.selectedSettingsTab = 1
                 browserVM.showSettingsSheet = true
             } label: {
                 Label("Downloader Settings…", systemImage: "slider.horizontal.3")
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
             }
-            .controlSize(.small)
+            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.secondary.opacity(0.06))
     }
 
     // MARK: - Progress Bar & Counters
@@ -228,7 +232,7 @@ struct MassDownloaderView: View {
 
                 Spacer()
 
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Label("\(downloaderVM.downloadedCount) Saved", systemImage: "checkmark.circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
@@ -244,17 +248,18 @@ struct MassDownloaderView: View {
                     }
 
                     Text(downloaderVM.formattedBytesDownloaded)
-                        .font(.caption.monospacedDigit())
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .liquidGlassCapsule(isActive: false)
                 }
             }
 
             ProgressView(value: downloaderVM.progressFraction)
                 .progressViewStyle(.linear)
+                .tint(.cyan)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
 
@@ -265,52 +270,63 @@ struct MassDownloaderView: View {
             if downloaderVM.items.isEmpty {
                 ContentUnavailableView(
                     "Mass Downloader Ready",
-                    systemImage: "arrow.down.to.line.Compact",
+                    systemImage: "arrow.down.to.line.compact",
                     description: Text("Enter any tag search above (e.g., an artist, character, or fav:\(settings.username.isEmpty ? "username" : settings.username)) and click Start Mass Download.\nFiles are named using their MD5 hash by default, configurable in Downloader Settings.")
                 )
             } else {
-                List(downloaderVM.items) { item in
-                    HStack(spacing: 12) {
-                        Color.clear
-                            .frame(width: 44, height: 44)
-                            .overlay {
-                                RemoteImageView(url: item.post.resolvedPreviewURL, contentMode: .fill)
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(downloaderVM.items) { item in
+                            HStack(spacing: 12) {
+                                Color.clear
+                                    .frame(width: 44, height: 44)
+                                    .overlay {
+                                        RemoteImageView(url: item.post.resolvedPreviewURL, contentMode: .fill)
+                                    }
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(Color.white.opacity(0.25), lineWidth: 0.8)
+                                    )
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(item.targetFilename)
+                                            .font(.callout.monospaced().weight(.medium))
+                                            .lineLimit(1)
+
+                                        Text("#\(item.post.id)")
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .liquidGlassCapsule(isActive: false)
+                                    }
+
+                                    Text("by \(item.post.artistSummary) • \(item.post.dimensionsText) • \(item.post.formattedFileSize)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                statusBadge(for: item.status)
+
+                                Button {
+                                    browserVM.selectedPost = item.post
+                                } label: {
+                                    Image(systemName: "info.circle")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Inspect post details")
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(item.targetFilename)
-                                    .font(.callout.monospaced().weight(.medium))
-                                    .lineLimit(1)
-
-                                Text("#\(item.post.id)")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.secondary.opacity(0.12), in: Capsule())
-                            }
-
-                            Text("by \(item.post.artistSummary) • \(item.post.dimensionsText) • \(item.post.formattedFileSize)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .liquidGlassPanel(cornerRadius: 12, shadowRadius: 4)
                         }
-
-                        Spacer()
-
-                        statusBadge(for: item.status)
-
-                        Button {
-                            browserVM.selectedPost = item.post
-                        } label: {
-                            Image(systemName: "info.circle")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Inspect post details")
                     }
-                    .padding(.vertical, 2)
+                    .padding(12)
                 }
             }
         }
@@ -323,14 +339,20 @@ struct MassDownloaderView: View {
             Text("Queued")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .liquidGlassCapsule(isActive: false)
         case .downloading:
             HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.small)
                 Text("Downloading…")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.cyan)
             }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .liquidGlassCapsule(isActive: true, tint: .cyan)
         case .saved(let fileURL):
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([fileURL])
@@ -338,6 +360,9 @@ struct MassDownloaderView: View {
                 Label("Saved", systemImage: "checkmark.circle.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.green)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .liquidGlassCapsule(isActive: true, tint: .green)
             }
             .buttonStyle(.plain)
             .help("Click to reveal in Finder")
@@ -348,6 +373,9 @@ struct MassDownloaderView: View {
                 Label("Exists", systemImage: "checkmark.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .liquidGlassCapsule(isActive: false)
             }
             .buttonStyle(.plain)
             .help("Already on disk — click to reveal in Finder")
@@ -355,6 +383,9 @@ struct MassDownloaderView: View {
             Label("Failed", systemImage: "exclamationmark.circle.fill")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.red)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .liquidGlassCapsule(isActive: true, tint: .red)
                 .help(reason)
         }
     }
@@ -382,20 +413,16 @@ struct MassDownloaderView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Divider()
+                Divider().opacity(0.3)
             }
         }
         .frame(width: 360)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.15), lineWidth: 1)
-        )
-        .shadow(radius: 10)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .liquidGlassPanel(cornerRadius: 12, tint: .cyan, tintOpacity: 0.05, shadowRadius: 18)
     }
 }

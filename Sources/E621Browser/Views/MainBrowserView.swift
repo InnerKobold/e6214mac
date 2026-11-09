@@ -11,7 +11,7 @@ struct MainBrowserView: View {
     var body: some View {
         NavigationSplitView {
             sidebarContent
-                .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 260)
+                .navigationSplitViewColumnWidth(min: 195, ideal: 220, max: 265)
         } detail: {
             HSplitView {
                 Group {
@@ -28,11 +28,17 @@ struct MainBrowserView: View {
                         PostDetailInspectorView(post: selected, viewModel: viewModel)
                             .frame(minWidth: 340, idealWidth: 430, maxWidth: 640)
                     } else {
-                        ContentUnavailableView(
-                            "No Post Selected",
-                            systemImage: "photo.on.rectangle.angled",
-                            description: Text("Click any upload in the grid to inspect full media, tags, and favorite options.")
-                        )
+                        ZStack {
+                            LiquidGlassCanvasBackground()
+                            ContentUnavailableView(
+                                "No Post Selected",
+                                systemImage: "photo.on.rectangle.angled",
+                                description: Text("Click any upload in the grid to inspect full media, tags, and favorite options.")
+                            )
+                            .padding(24)
+                            .liquidGlassPanel(cornerRadius: 20)
+                            .padding(24)
+                        }
                         .frame(minWidth: 320, idealWidth: 380, maxWidth: 500)
                     }
                 }
@@ -98,15 +104,18 @@ struct MainBrowserView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.statusToast {
-                Text(toast)
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(Color.black.opacity(0.82), in: Capsule())
-                    .shadow(radius: 8)
-                    .padding(.bottom, 50)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(.cyan)
+                    Text(toast)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .liquidGlassCapsule(isActive: true, tint: .cyan)
+                .padding(.bottom, 58)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
     }
@@ -161,66 +170,72 @@ struct MainBrowserView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                Button {
-                    viewModel.showSettingsSheet = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(settings.hasCredentials ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(settings.hasCredentials ? settings.username : "Not Signed In")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text(settings.hasCredentials ? "API Key Active" : "Click to set API Key")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "gearshape")
-                            .font(.caption)
+            Button {
+                settings.selectedSettingsTab = 0
+                viewModel.showSettingsSheet = true
+            } label: {
+                HStack(spacing: 9) {
+                    Circle()
+                        .fill(settings.hasCredentials ? Color.green : Color.orange)
+                        .frame(width: 9, height: 9)
+                        .shadow(color: (settings.hasCredentials ? Color.green : Color.orange).opacity(0.6), radius: 4)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(settings.hasCredentials ? settings.username : "Not Signed In")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(settings.hasCredentials ? "API Key Active" : "Click to set API Key")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(10)
-                    .contentShape(Rectangle())
+                    Spacer()
+                    Image(systemName: "gearshape.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .liquidGlassPanel(cornerRadius: 12, shadowRadius: 6)
+                .padding(8)
+                .contentShape(Rectangle())
             }
-            .background(.regularMaterial)
+            .buttonStyle(.plain)
         }
     }
 
     // MARK: - Center Feed Column
 
     private var centerFeedColumn: some View {
-        VStack(spacing: 0) {
-            searchAndFilterHeader
-            Divider()
+        ZStack(alignment: .topLeading) {
+            LiquidGlassCanvasBackground()
 
-            ZStack(alignment: .topLeading) {
-                mainGridArea
-
-                // Autocomplete Floating Dropdown
-                if !viewModel.autocompleteSuggestions.isEmpty && isSearchFieldFocused {
-                    autocompleteOverlay
-                        .padding(.leading, 14)
-                        .padding(.top, 4)
+            mainGridArea
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    searchAndFilterHeader
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+                        .padding(.bottom, 6)
                 }
-            }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    paginationFooter
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 12)
+                }
 
-            Divider()
-            paginationFooter
+            // Autocomplete Floating Liquid Glass Dropdown
+            if !viewModel.autocompleteSuggestions.isEmpty && isSearchFieldFocused {
+                autocompleteOverlay
+                    .padding(.leading, 26)
+                    .padding(.top, 56)
+            }
         }
     }
 
     private var searchAndFilterHeader: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.cyan)
 
                     TextField(
                         viewModel.sidebarSelection == .favorites
@@ -249,18 +264,18 @@ struct MainBrowserView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .liquidGlassCapsule(isActive: isSearchFieldFocused, tint: .cyan)
 
-                Button("Search") {
+                Button {
                     viewModel.performSearch()
+                } label: {
+                    Text("Search")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
 
                 Button {
                     massDownloaderVM.tagQuery = viewModel.effectiveQuery
@@ -269,7 +284,9 @@ struct MainBrowserView: View {
                     viewModel.sidebarSelection = .massDownloader
                 } label: {
                     Image(systemName: "arrow.down.to.line")
+                        .font(.subheadline.weight(.semibold))
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
                 .help("Open Mass Downloader with current search tags")
 
                 if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -278,41 +295,43 @@ struct MainBrowserView: View {
                         settings.toggleSavedSearch(viewModel.searchText)
                     } label: {
                         Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                            .font(.subheadline)
                     }
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .orange, isProminent: isSaved))
                     .help(isSaved ? "Remove from Saved Searches" : "Save current tag query to Sidebar")
                 }
             }
 
             HStack(spacing: 10) {
                 if settings.host == .e621 {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Text("Rating:")
-                            .font(.caption)
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
 
                         ForEach(PostRatingFilter.allCases) { filter in
+                            let isSelected = viewModel.ratingFilter == filter
                             Button {
                                 viewModel.ratingFilter = filter
                                 viewModel.performSearch()
                             } label: {
                                 Text(filter.rawValue)
-                                    .font(.caption.weight(viewModel.ratingFilter == filter ? .semibold : .regular))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(
-                                        viewModel.ratingFilter == filter
-                                            ? Color.accentColor.opacity(0.2)
-                                            : Color.secondary.opacity(0.08),
-                                        in: Capsule()
-                                    )
+                                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? .white : .primary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .liquidGlassCapsule(isActive: isSelected, tint: .cyan)
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 } else {
                     Label("e926 Safe Mode Active", systemImage: "checkmark.shield.fill")
-                        .font(.caption.weight(.medium))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .liquidGlassCapsule(isActive: true, tint: .green)
                 }
 
                 Spacer()
@@ -330,8 +349,8 @@ struct MainBrowserView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(.vertical, 11)
+        .liquidGlassPanel(cornerRadius: 16, tint: .cyan, tintOpacity: 0.03)
     }
 
     private var autocompleteOverlay: some View {
@@ -357,21 +376,17 @@ struct MainBrowserView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Divider()
+                Divider().opacity(0.3)
             }
         }
-        .frame(width: 340)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.15), lineWidth: 1)
-        )
-        .shadow(radius: 10)
+        .frame(width: 350)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .liquidGlassPanel(cornerRadius: 12, tint: .cyan, tintOpacity: 0.05, shadowRadius: 18)
     }
 
     private var mainGridArea: some View {
@@ -384,6 +399,8 @@ struct MainBrowserView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+                .padding(28)
+                .liquidGlassPanel(cornerRadius: 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error = viewModel.errorMessage, viewModel.posts.isEmpty {
                 ContentUnavailableView {
@@ -395,20 +412,28 @@ struct MainBrowserView: View {
                         Button("Retry") {
                             Task { await viewModel.loadPosts(resetPage: false) }
                         }
+                        .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
+
                         if !settings.hasCredentials {
                             Button("Open Settings (⌘,)") {
                                 viewModel.showSettingsSheet = true
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
                         }
                     }
                 }
+                .padding(24)
+                .liquidGlassPanel(cornerRadius: 20)
+                .padding(32)
             } else if viewModel.posts.isEmpty {
                 ContentUnavailableView(
                     "No Posts Found",
                     systemImage: "magnifyingglass",
                     description: Text("No uploads matched \"\(viewModel.effectiveQuery)\".")
                 )
+                .padding(24)
+                .liquidGlassPanel(cornerRadius: 20)
+                .padding(32)
             } else {
                 ScrollView {
                     if let error = viewModel.errorMessage {
@@ -423,9 +448,9 @@ struct MainBrowserView: View {
                             }
                             .font(.caption)
                         }
-                        .padding(8)
-                        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                        .padding(.horizontal, 14)
+                        .padding(10)
+                        .liquidGlassPanel(cornerRadius: 10, tint: .orange, tintOpacity: 0.12)
+                        .padding(.horizontal, 24)
                         .padding(.top, 10)
                     }
 
@@ -478,10 +503,15 @@ struct MainBrowserView: View {
 
     private var paginationFooter: some View {
         HStack {
-            Text("Query: \(viewModel.effectiveQuery.isEmpty ? "(latest uploads)" : viewModel.effectiveQuery)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                Image(systemName: "sparkle.magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.cyan)
+                Text("Query: \(viewModel.effectiveQuery.isEmpty ? "(latest uploads)" : viewModel.effectiveQuery)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
 
             Spacer()
 
@@ -496,25 +526,29 @@ struct MainBrowserView: View {
                     viewModel.previousPage()
                 } label: {
                     Label("Previous", systemImage: "chevron.left")
+                        .font(.caption.weight(.semibold))
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
                 .disabled(viewModel.currentPage <= 1 || viewModel.isLoading)
                 .keyboardShortcut("[", modifiers: [.command])
 
                 Text("Page \(viewModel.currentPage)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .padding(.horizontal, 6)
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .padding(.horizontal, 8)
 
                 Button {
                     viewModel.nextPage()
                 } label: {
                     Label("Next", systemImage: "chevron.right")
+                        .font(.caption.weight(.semibold))
                 }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
                 .disabled(viewModel.posts.isEmpty || viewModel.isLoading)
                 .keyboardShortcut("]", modifiers: [.command])
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .liquidGlassCapsule(isActive: false)
     }
 }
