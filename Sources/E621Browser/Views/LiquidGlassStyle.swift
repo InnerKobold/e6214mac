@@ -1,94 +1,82 @@
 import SwiftUI
 
-// MARK: - Ambient Liquid Glass Canvas Background
+// MARK: - Ambient Liquid Glass Canvas Background (Rasterized once via Metal)
 
 struct LiquidGlassCanvasBackground: View {
     var body: some View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.03, green: 0.06, blue: 0.13),
-                    Color(red: 0.05, green: 0.10, blue: 0.20),
-                    Color(red: 0.03, green: 0.07, blue: 0.15)
+                    Color(red: 0.04, green: 0.07, blue: 0.14),
+                    Color(red: 0.06, green: 0.11, blue: 0.21),
+                    Color(red: 0.04, green: 0.08, blue: 0.16)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
 
-            // Ambient cyan-blue light orb (top-left)
             RadialGradient(
                 colors: [
-                    Color(red: 0.12, green: 0.55, blue: 0.95).opacity(0.22),
+                    Color(red: 0.12, green: 0.55, blue: 0.95).opacity(0.20),
                     Color.clear
                 ],
                 center: .topLeading,
                 startRadius: 20,
-                endRadius: 520
+                endRadius: 500
             )
 
-            // Ambient violet-indigo light orb (center-right)
             RadialGradient(
                 colors: [
-                    Color(red: 0.42, green: 0.28, blue: 0.88).opacity(0.16),
+                    Color(red: 0.42, green: 0.28, blue: 0.88).opacity(0.14),
                     Color.clear
                 ],
                 center: .trailing,
                 startRadius: 40,
-                endRadius: 480
-            )
-
-            // Ambient warm gold accent orb (bottom-left)
-            RadialGradient(
-                colors: [
-                    Color(red: 0.95, green: 0.62, blue: 0.20).opacity(0.10),
-                    Color.clear
-                ],
-                center: .bottomLeading,
-                startRadius: 20,
-                endRadius: 420
+                endRadius: 460
             )
         }
+        .drawingGroup()
         .ignoresSafeArea()
     }
 }
 
-// MARK: - Liquid Glass Panel Modifier
+// MARK: - Liquid Glass Panel Modifier (Used for major floating bars & section cards)
 
 struct LiquidGlassPanelModifier: ViewModifier {
     var cornerRadius: CGFloat = 16
     var tint: Color = .white
     var tintOpacity: Double = 0.04
     var isSelected: Bool = false
-    var shadowRadius: CGFloat = 14
+    var useMaterial: Bool = true
 
     func body(content: Content) -> some View {
         content
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.ultraThinMaterial)
+                    if useMaterial {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                    } else {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(Color(red: 0.09, green: 0.14, blue: 0.24).opacity(0.82))
+                    }
 
-                    // Subtle color refraction tint
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(tint.opacity(tintOpacity))
-
-                    // Top inner specular highlight sheen
+                    // Subtle color refraction tint + top inner highlight sheen in a single gradient pass
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(0.16),
-                                    Color.white.opacity(0.03),
+                                    Color.white.opacity(0.14),
+                                    tint.opacity(tintOpacity),
                                     Color.clear
                                 ],
                                 startPoint: .top,
-                                endPoint: .center
+                                endPoint: .bottom
                             )
                         )
                 }
             }
             .overlay {
-                // Directional 3D specular glass rim border
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(
                         LinearGradient(
@@ -99,26 +87,20 @@ struct LiquidGlassPanelModifier: ViewModifier {
                                     Color.cyan.opacity(0.65)
                                 ]
                                 : [
-                                    Color.white.opacity(0.42),
-                                    Color.white.opacity(0.12),
-                                    Color.white.opacity(0.05),
-                                    Color.white.opacity(0.24)
+                                    Color.white.opacity(0.38),
+                                    Color.white.opacity(0.10),
+                                    Color.white.opacity(0.20)
                                 ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: isSelected ? 2.2 : 1.0
+                        lineWidth: isSelected ? 2.0 : 1.0
                     )
             }
-            .shadow(
-                color: isSelected ? Color.cyan.opacity(0.25) : Color.black.opacity(0.26),
-                radius: shadowRadius,
-                y: 5
-            )
     }
 }
 
-// MARK: - Liquid Glass Capsule Modifier
+// MARK: - Lightweight GPU-Fast Liquid Glass Capsule (Zero CABackdropLayer overhead for pills/tags/badges)
 
 struct LiquidGlassCapsuleModifier: ViewModifier {
     var isActive: Bool = false
@@ -127,40 +109,22 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                ZStack {
-                    Capsule(style: .continuous)
-                        .fill(.ultraThinMaterial)
-
-                    if isActive {
-                        Capsule(style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        tint.opacity(0.45),
-                                        tint.opacity(0.22)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    } else {
-                        Capsule(style: .continuous)
-                            .fill(Color.white.opacity(0.04))
-                    }
-
-                    // Top glass reflection
-                    Capsule(style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(isActive ? 0.28 : 0.14),
-                                    Color.clear
+                Capsule(style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: isActive
+                                ? [
+                                    tint.opacity(0.52),
+                                    tint.opacity(0.28)
+                                ]
+                                : [
+                                    Color.white.opacity(0.14),
+                                    Color.white.opacity(0.05)
                                 ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
-                }
+                    )
             }
             .overlay {
                 Capsule(style: .continuous)
@@ -169,25 +133,20 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                             colors: isActive
                                 ? [
                                     Color.white.opacity(0.65),
-                                    tint.opacity(0.8),
+                                    tint.opacity(0.85),
                                     Color.white.opacity(0.35)
                                 ]
                                 : [
-                                    Color.white.opacity(0.36),
-                                    Color.white.opacity(0.08),
-                                    Color.white.opacity(0.18)
+                                    Color.white.opacity(0.34),
+                                    Color.white.opacity(0.10),
+                                    Color.white.opacity(0.20)
                                 ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: isActive ? 1.4 : 0.9
+                        lineWidth: isActive ? 1.3 : 0.85
                     )
             }
-            .shadow(
-                color: isActive ? tint.opacity(0.28) : Color.black.opacity(0.16),
-                radius: isActive ? 8 : 4,
-                y: 2
-            )
     }
 }
 
@@ -208,7 +167,6 @@ struct LiquidGlassButtonStyle: ButtonStyle {
                 )
             )
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.75), value: configuration.isPressed)
     }
 }
 
@@ -218,15 +176,17 @@ extension View {
         tint: Color = .white,
         tintOpacity: Double = 0.04,
         isSelected: Bool = false,
-        shadowRadius: CGFloat = 14
+        shadowRadius: CGFloat = 0,
+        useMaterial: Bool = true
     ) -> some View {
-        modifier(
+        let _ = shadowRadius
+        return modifier(
             LiquidGlassPanelModifier(
                 cornerRadius: cornerRadius,
                 tint: tint,
                 tintOpacity: tintOpacity,
                 isSelected: isSelected,
-                shadowRadius: shadowRadius
+                useMaterial: useMaterial
             )
         )
     }

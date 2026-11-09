@@ -53,7 +53,15 @@ final class RemoteImageLoader: ObservableObject {
         do {
             let data = try await E621APIClient.shared.downloadMediaData(from: url)
             guard !Task.isCancelled, currentURL == url else { return }
-            if let loaded = NSImage(data: data) {
+
+            // Decode image off the main actor so scrolling stays 60/120fps
+            let decodedImage: NSImage? = await Task.detached(priority: .userInitiated) {
+                guard let img = NSImage(data: data) else { return nil }
+                return img
+            }.value
+
+            guard !Task.isCancelled, currentURL == url else { return }
+            if let loaded = decodedImage {
                 ImageMemoryCache.shared.insert(loaded, for: url, cost: data.count)
                 nsImage = loaded
                 hasFailed = false

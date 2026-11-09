@@ -4,14 +4,13 @@ import AppKit
 struct PostThumbnailCard: View {
     let post: E621Post
     let isSelected: Bool
-    let isHovered: Bool
     let isFavoriting: Bool
-    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
     let onToggleFavorite: () -> Void
     let onQuickDownload: () -> Void
     let onSaveAs: () -> Void
 
+    @ViewState private var isHovered = false
     @ViewState private var loadHighResPreview = false
 
     var body: some View {
@@ -20,26 +19,20 @@ struct PostThumbnailCard: View {
             Color.clear
                 .aspectRatio(1.0, contentMode: .fit)
                 .overlay {
-                    ZStack {
-                        if isHovered {
-                            RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .blur(radius: 16)
-                                .overlay(Color.black.opacity(0.35))
-
+                    if isHovered {
+                        ZStack {
+                            Color(red: 0.04, green: 0.07, blue: 0.14)
                             RemoteImageView(
                                 url: loadHighResPreview ? (post.resolvedSampleURL ?? post.resolvedPreviewURL) : post.resolvedPreviewURL,
                                 contentMode: .fit
                             )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                    } else {
+                        RemoteImageView(url: post.resolvedPreviewURL, contentMode: .fill)
                     }
                 }
                 .overlay {
-                    // Liquid Glass badges & quick-favorite overlay
+                    // Lightweight Liquid Glass badges & quick-favorite overlay
                     VStack {
                         HStack(spacing: 5) {
                             Text(post.ratingShort)
@@ -47,7 +40,7 @@ struct PostThumbnailCard: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2.5)
-                                .liquidGlassCapsule(isActive: true, tint: post.ratingColor)
+                                .background(post.ratingColor.opacity(0.85), in: Capsule())
 
                             if post.isVideo {
                                 Label(post.fileExtension.uppercased(), systemImage: "play.fill")
@@ -55,29 +48,33 @@ struct PostThumbnailCard: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2.5)
-                                    .liquidGlassCapsule(isActive: true, tint: .cyan)
+                                    .background(Color.cyan.opacity(0.85), in: Capsule())
                             } else if post.isAnimatedGif {
                                 Text("GIF")
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2.5)
-                                    .liquidGlassCapsule(isActive: true, tint: .purple)
+                                    .background(Color.purple.opacity(0.85), in: Capsule())
                             }
 
                             Spacer()
 
-                            Button(action: onToggleFavorite) {
-                                Image(systemName: post.isFavorited ? "heart.fill" : "heart")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(post.isFavorited ? Color.pink : Color.white)
-                                    .padding(6.5)
-                                    .liquidGlassCapsule(isActive: post.isFavorited, tint: .pink)
-                                    .scaleEffect(isFavoriting ? 0.85 : 1.0)
+                            if isHovered || post.isFavorited {
+                                Button(action: onToggleFavorite) {
+                                    Image(systemName: post.isFavorited ? "heart.fill" : "heart")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(post.isFavorited ? Color.pink : Color.white)
+                                        .padding(6.5)
+                                        .background(Color.black.opacity(0.55), in: Circle())
+                                        .overlay(
+                                            Circle()
+                                                .stroke(Color.white.opacity(0.35), lineWidth: 0.8)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .help(post.isFavorited ? "Remove from Favorites" : "Add to Favorites")
                             }
-                            .buttonStyle(.plain)
-                            .opacity((isHovered || post.isFavorited) ? 1.0 : 0.0)
-                            .help(post.isFavorited ? "Remove from Favorites" : "Add to Favorites")
                         }
                         .padding(7)
 
@@ -96,14 +93,18 @@ struct PostThumbnailCard: View {
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .liquidGlassCapsule(isActive: false)
+                            .background(Color.black.opacity(0.68), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.28), lineWidth: 0.7)
+                            )
                             .padding(6)
                         }
                     }
                 }
                 .clipped()
 
-            // Translucent Liquid Glass bottom stats bar
+            // GPU-Fast Liquid Glass bottom stats bar (no CABackdropLayer per cell)
             HStack(spacing: 10) {
                 HStack(spacing: 3) {
                     Image(systemName: post.score.total >= 0 ? "arrow.up" : "arrow.down")
@@ -129,11 +130,20 @@ struct PostThumbnailCard: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(.ultraThinMaterial)
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.11, green: 0.16, blue: 0.26).opacity(0.92),
+                        Color(red: 0.07, green: 0.11, blue: 0.19).opacity(0.95)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
             .overlay(alignment: .top) {
                 Rectangle()
-                    .fill(Color.white.opacity(0.18))
-                    .frame(height: 0.6)
+                    .fill(Color.white.opacity(0.20))
+                    .frame(height: 0.7)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -144,34 +154,27 @@ struct PostThumbnailCard: View {
                         colors: isSelected
                             ? [Color.cyan, Color.accentColor, Color.cyan.opacity(0.75)]
                             : (isHovered
-                                ? [Color.white.opacity(0.75), Color.cyan.opacity(0.45), Color.white.opacity(0.35)]
-                                : [Color.white.opacity(0.36), Color.white.opacity(0.08), Color.white.opacity(0.20)]),
+                                ? [Color.white.opacity(0.80), Color.cyan.opacity(0.50), Color.white.opacity(0.35)]
+                                : [Color.white.opacity(0.32), Color.white.opacity(0.08), Color.white.opacity(0.18)]),
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: isSelected ? 2.6 : (isHovered ? 1.8 : 1.0)
+                    lineWidth: isSelected ? 2.5 : (isHovered ? 1.8 : 1.0)
                 )
         )
-        .scaleEffect(isHovered ? 1.18 : 1.0)
-        .shadow(
-            color: isSelected
-                ? Color.cyan.opacity(0.32)
-                : (isHovered ? Color.black.opacity(0.50) : Color.black.opacity(0.22)),
-            radius: isHovered ? 18 : 6,
-            y: isHovered ? 8 : 3
-        )
-        .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isHovered)
+        .scaleEffect(isHovered ? 1.15 : 1.0)
+        .zIndex(isHovered ? 100 : (isSelected ? 10 : 0))
         .contentShape(Rectangle())
         .onTapGesture {
             onSelect()
         }
         .onHover { hovering in
-            onHoverChanged(hovering)
-        }
-        .onChange(of: isHovered) { _, nowHovered in
-            if nowHovered {
+            withAnimation(.easeOut(duration: 0.15)) {
+                isHovered = hovering
+            }
+            if hovering {
                 Task {
-                    try? await Task.sleep(for: .milliseconds(150))
+                    try? await Task.sleep(for: .milliseconds(160))
                     if isHovered {
                         loadHighResPreview = true
                     }

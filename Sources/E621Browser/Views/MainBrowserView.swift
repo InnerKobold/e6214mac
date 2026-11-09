@@ -5,7 +5,6 @@ struct MainBrowserView: View {
     @ObservedObject var settings = AppSettings.shared
     @StateObject private var massDownloaderVM = MassDownloaderViewModel()
     @ViewState private var showInspector: Bool = true
-    @ViewState private var hoveredPostId: Int? = nil
     @FocusState private var isSearchFieldFocused: Bool
 
     var body: some View {
@@ -462,15 +461,7 @@ struct MainBrowserView: View {
                             PostThumbnailCard(
                                 post: post,
                                 isSelected: viewModel.selectedPost?.id == post.id,
-                                isHovered: hoveredPostId == post.id,
                                 isFavoriting: viewModel.favoritingPostIds.contains(post.id),
-                                onHoverChanged: { hovering in
-                                    if hovering {
-                                        hoveredPostId = post.id
-                                    } else if hoveredPostId == post.id {
-                                        hoveredPostId = nil
-                                    }
-                                },
                                 onSelect: {
                                     viewModel.selectedPost = post
                                     if !showInspector {
@@ -487,15 +478,9 @@ struct MainBrowserView: View {
                                     viewModel.downloadPost(post, promptForLocation: true)
                                 }
                             )
-                            .zIndex(hoveredPostId == post.id ? 100 : (viewModel.selectedPost?.id == post.id ? 10 : 0))
                         }
                     }
                     .padding(26)
-                    .onHover { insideGrid in
-                        if !insideGrid {
-                            hoveredPostId = nil
-                        }
-                    }
                 }
             }
         }

@@ -323,7 +323,7 @@ struct MassDownloaderView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .liquidGlassPanel(cornerRadius: 12, shadowRadius: 4)
+                            .liquidGlassPanel(cornerRadius: 12, useMaterial: false)
                         }
                     }
                     .padding(12)

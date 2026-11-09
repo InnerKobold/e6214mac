@@ -191,7 +191,7 @@ final class MassDownloaderViewModel: ObservableObject {
                 }
 
                 let usable = pagePosts.filter { $0.resolvedFileURL != nil }
-                var newBatchStartIndex = self.items.count
+                let newBatchStartIndex = self.items.count
                 var addedInPage = 0
 
                 for post in usable where self.items.count < targetLimit {
