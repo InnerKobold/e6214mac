@@ -153,25 +153,186 @@ struct ThumbnailVideoHoverView: NSViewRepresentable {
     }
 }
 
-// MARK: - Full Detail Web Media View
+// MARK: - Full Detail Web Media View & Native Fullscreen Host
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+private final class FullscreenKeyWindow: NSWindow {
+    var onEscapePressed: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscapePressed?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Escape key
+            onEscapePressed?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
+final class VideoPlayerHostView: NSView {
+    let webView: WKWebView
+    private var fullscreenWindow: FullscreenKeyWindow?
+    private weak var previousMainWindow: NSWindow?
+    private var keyEventMonitor: Any?
+    private(set) var isFullscreen: Bool = false
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+
+        webView.frame = bounds
+        webView.autoresizingMask = [.width, .height]
+        addSubview(webView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        if !isFullscreen && webView.superview === self {
+            webView.frame = bounds
+        }
+    }
+
+    func toggleFullscreen() {
+        if isFullscreen {
+            exitFullscreen()
+        } else {
+            enterFullscreen()
+        }
+    }
+
+    func enterFullscreen() {
+        guard !isFullscreen else { return }
+        let sourceWindow = self.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+        guard let screen = sourceWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+
+        isFullscreen = true
+        previousMainWindow = sourceWindow
+
+        let screenFrame = screen.frame
+        let fsWindow = FullscreenKeyWindow(
+            contentRect: screenFrame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        fsWindow.level = .mainMenu + 1
+        fsWindow.backgroundColor = .black
+        fsWindow.isOpaque = true
+        fsWindow.hasShadow = false
+        fsWindow.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
+        fsWindow.isReleasedWhenClosed = false
+        fsWindow.onEscapePressed = { [weak self] in
+            self?.exitFullscreen()
+        }
+
+        let contentView = NSView(frame: NSRect(origin: .zero, size: screenFrame.size))
+        contentView.wantsLayer = true
+        contentView.layer?.backgroundColor = NSColor.black.cgColor
+        fsWindow.contentView = contentView
+
+        webView.removeFromSuperview()
+        webView.frame = contentView.bounds
+        webView.autoresizingMask = [.width, .height]
+        contentView.addSubview(webView)
+
+        fsWindow.setFrame(screenFrame, display: true)
+        fsWindow.makeKeyAndOrderFront(nil)
+        fsWindow.makeFirstResponder(webView)
+        fullscreenWindow = fsWindow
+
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isFullscreen else { return event }
+            if event.keyCode == 53 { // Escape key
+                self.exitFullscreen()
+                return nil
+            }
+            return event
+        }
+
+        webView.evaluateJavaScript("window.__setFullscreenState && window.__setFullscreenState(true);", completionHandler: nil)
+    }
+
+    func exitFullscreen() {
+        guard isFullscreen else { return }
+        isFullscreen = false
+
+        if let monitor = keyEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyEventMonitor = nil
+        }
+
+        webView.removeFromSuperview()
+        webView.frame = bounds
+        webView.autoresizingMask = [.width, .height]
+        addSubview(webView)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+
+        if let fsWindow = fullscreenWindow {
+            fsWindow.orderOut(nil)
+            fsWindow.close()
+            fullscreenWindow = nil
+        }
+
+        if let prev = previousMainWindow {
+            prev.makeKeyAndOrderFront(nil)
+        }
+
+        webView.evaluateJavaScript("window.__setFullscreenState && window.__setFullscreenState(false);", completionHandler: nil)
+    }
+}
 
 struct WebMediaContainerView: NSViewRepresentable {
     let mediaURL: URL
     let isVideo: Bool
     var mutedByDefault: Bool = AppSettings.shared.muteVideosByDefault
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> VideoPlayerHostView {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.preferences.isElementFullscreenEnabled = true
+        config.preferences.isElementFullscreenEnabled = false
+        config.userContentController.add(
+            WeakScriptMessageHandler(delegate: context.coordinator),
+            name: "videoPlayer"
+        )
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = AppSettings.shared.userAgent
         webView.setValue(false, forKey: "drawsBackground")
+
+        let hostView = VideoPlayerHostView(webView: webView)
+        context.coordinator.hostView = hostView
+
         loadHTML(into: webView, url: mediaURL, muted: mutedByDefault)
-        return webView
+        return hostView
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ hostView: VideoPlayerHostView, context: Context) {
+        let webView = hostView.webView
         if context.coordinator.currentURL != mediaURL {
             context.coordinator.currentURL = mediaURL
             context.coordinator.mutedByDefault = mutedByDefault
@@ -192,7 +353,10 @@ struct WebMediaContainerView: NSViewRepresentable {
         }
     }
 
-    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+    static func dismantleNSView(_ hostView: VideoPlayerHostView, coordinator: Coordinator) {
+        hostView.exitFullscreen()
+        let webView = hostView.webView
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "videoPlayer")
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(v => { v.pause(); v.src = ''; });", completionHandler: nil)
         webView.loadHTMLString("", baseURL: nil)
     }
@@ -210,12 +374,12 @@ struct WebMediaContainerView: NSViewRepresentable {
             elementHTML = """
             <div id="video-wrapper">
                 <video id="post-video" src="\(escapedURL)" controls autoplay loop playsinline \(mutedAttr)></video>
-                <div class="glass-hud">
+                <div id="glass-hud" class="glass-hud">
                     <button id="mute-btn" class="hud-btn" type="button" title="Toggle Mute (M)">
                         <span id="mute-icon"></span>
                         <span id="mute-label"></span>
                     </button>
-                    <button id="fs-btn" class="hud-btn" type="button" title="Toggle Fullscreen (Double-click video)">
+                    <button id="fs-btn" class="hud-btn" type="button" title="Toggle Fullscreen (Double-click video or press Esc)">
                         <span id="fs-icon"></span>
                         <span id="fs-label">Fullscreen</span>
                     </button>
@@ -224,13 +388,16 @@ struct WebMediaContainerView: NSViewRepresentable {
             <script>
             (function() {
                 const video = document.getElementById('post-video');
+                const hud = document.getElementById('glass-hud');
                 const muteBtn = document.getElementById('mute-btn');
                 const muteIcon = document.getElementById('mute-icon');
                 const muteLabel = document.getElementById('mute-label');
                 const fsBtn = document.getElementById('fs-btn');
                 const fsIcon = document.getElementById('fs-icon');
                 const fsLabel = document.getElementById('fs-label');
-                const wrapper = document.getElementById('video-wrapper');
+
+                let isFullscreen = false;
+                let idleTimer = null;
 
                 const shouldMuteInitially = \(mutedJSBool);
                 video.defaultMuted = shouldMuteInitially;
@@ -253,41 +420,29 @@ struct WebMediaContainerView: NSViewRepresentable {
                     }
                 }
 
-                function isFullscreenActive() {
-                    return !!(document.fullscreenElement || document.webkitFullscreenElement || video.webkitDisplayingFullscreen);
-                }
-
                 function updateFullscreenUI() {
-                    if (isFullscreenActive()) {
+                    if (isFullscreen) {
                         fsIcon.innerHTML = exitFsSVG;
                         fsLabel.textContent = 'Exit Fullscreen';
                         fsBtn.classList.add('is-active');
+                        document.body.classList.add('is-fullscreen');
                     } else {
                         fsIcon.innerHTML = enterFsSVG;
                         fsLabel.textContent = 'Fullscreen';
                         fsBtn.classList.remove('is-active');
+                        document.body.classList.remove('is-fullscreen');
+                        hud.classList.remove('hud-hidden');
                     }
                 }
 
-                function toggleFullscreen() {
-                    if (isFullscreenActive()) {
-                        if (document.exitFullscreen) {
-                            document.exitFullscreen();
-                        } else if (document.webkitExitFullscreen) {
-                            document.webkitExitFullscreen();
-                        } else if (video.webkitExitFullscreen) {
-                            video.webkitExitFullscreen();
-                        }
-                    } else {
-                        if (wrapper.requestFullscreen) {
-                            wrapper.requestFullscreen().catch(() => {
-                                if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-                            });
-                        } else if (wrapper.webkitRequestFullscreen) {
-                            wrapper.webkitRequestFullscreen();
-                        } else if (video.webkitEnterFullscreen) {
-                            video.webkitEnterFullscreen();
-                        }
+                window.__setFullscreenState = function(active) {
+                    isFullscreen = !!active;
+                    updateFullscreenUI();
+                };
+
+                function requestToggleFullscreen() {
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
+                        window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'toggleFullscreen' });
                     }
                 }
 
@@ -302,12 +457,34 @@ struct WebMediaContainerView: NSViewRepresentable {
 
                 fsBtn.addEventListener('click', function(e) {
                     e.stopPropagation();
-                    toggleFullscreen();
+                    requestToggleFullscreen();
                 });
 
                 video.addEventListener('dblclick', function(e) {
                     e.preventDefault();
-                    toggleFullscreen();
+                    requestToggleFullscreen();
+                });
+
+                window.addEventListener('keydown', function(e) {
+                    if (e.key === 'Escape' && isFullscreen) {
+                        e.preventDefault();
+                        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
+                            window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'exitFullscreen' });
+                        }
+                    } else if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                        video.muted = !video.muted;
+                        updateMuteUI();
+                    }
+                });
+
+                window.addEventListener('mousemove', function() {
+                    hud.classList.remove('hud-hidden');
+                    if (idleTimer) clearTimeout(idleTimer);
+                    if (isFullscreen) {
+                        idleTimer = setTimeout(function() {
+                            hud.classList.add('hud-hidden');
+                        }, 2400);
+                    }
                 });
 
                 video.addEventListener('volumechange', updateMuteUI);
@@ -316,11 +493,6 @@ struct WebMediaContainerView: NSViewRepresentable {
                     updateMuteUI();
                 });
 
-                document.addEventListener('fullscreenchange', updateFullscreenUI);
-                document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
-                video.addEventListener('webkitbeginfullscreen', updateFullscreenUI);
-                video.addEventListener('webkitendfullscreen', updateFullscreenUI);
-
                 updateMuteUI();
                 updateFullscreenUI();
             })();
@@ -328,7 +500,7 @@ struct WebMediaContainerView: NSViewRepresentable {
             """
         } else {
             elementHTML = """
-            <img src="\(escapedURL)" style="max-width: 100%; max-height: 100vh; object-fit: contain;" />
+            <img src="\(escapedURL)" style="width: 100vw; height: 100vh; object-fit: contain;" />
             """
         }
 
@@ -344,84 +516,88 @@ struct WebMediaContainerView: NSViewRepresentable {
                 width: 100%;
                 height: 100%;
                 background: transparent;
-                display: flex;
-                align-items: center;
-                justify-content: center;
                 overflow: hidden;
                 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
                 user-select: none;
                 -webkit-user-select: none;
             }
+            body.is-fullscreen {
+                background: #000000;
+            }
             #video-wrapper {
-                position: relative;
-                width: 100%;
-                height: 100%;
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                width: 100vw;
+                height: 100vh;
                 display: flex;
                 align-items: center;
                 justify-content: center;
                 background: transparent;
             }
-            #video-wrapper:fullscreen,
-            #video-wrapper:-webkit-full-screen {
-                width: 100vw;
-                height: 100vh;
-                background: #050811;
+            body.is-fullscreen #video-wrapper {
+                background: #000000;
             }
             video {
-                width: 100%;
-                height: 100%;
-                max-width: 100%;
-                max-height: 100%;
-                object-fit: contain;
+                width: 100vw !important;
+                height: 100vh !important;
+                max-width: 100vw !important;
+                max-height: 100vh !important;
+                object-fit: contain !important;
                 outline: none;
             }
             .glass-hud {
-                position: absolute;
-                top: 12px;
-                right: 12px;
+                position: fixed;
+                top: 14px;
+                right: 14px;
                 display: flex;
                 align-items: center;
                 gap: 8px;
-                z-index: 20;
-                opacity: 0.92;
-                transition: opacity 0.2s ease;
+                z-index: 9999;
+                opacity: 0.94;
+                transition: opacity 0.22s ease;
             }
             .glass-hud:hover {
-                opacity: 1.0;
+                opacity: 1.0 !important;
+            }
+            .glass-hud.hud-hidden {
+                opacity: 0.0;
             }
             .hud-btn {
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                padding: 6px 12px;
+                padding: 7px 13px;
                 border-radius: 999px;
-                border: 1px solid rgba(255, 255, 255, 0.28);
-                background: linear-gradient(135deg, rgba(20, 30, 48, 0.82), rgba(10, 16, 28, 0.88));
+                border: 1px solid rgba(255, 255, 255, 0.30);
+                background: linear-gradient(135deg, rgba(20, 30, 48, 0.85), rgba(10, 16, 28, 0.90));
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
                 color: #ffffff;
-                font-size: 11.5px;
+                font-size: 12px;
                 font-weight: 600;
                 letter-spacing: 0.1px;
                 cursor: pointer;
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
                 transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
             }
             .hud-btn:hover {
                 transform: scale(1.03);
-                border-color: rgba(100, 210, 255, 0.65);
-                background: linear-gradient(135deg, rgba(30, 46, 72, 0.90), rgba(16, 26, 44, 0.92));
+                border-color: rgba(100, 210, 255, 0.70);
+                background: linear-gradient(135deg, rgba(30, 46, 72, 0.92), rgba(16, 26, 44, 0.95));
             }
             .hud-btn:active {
                 transform: scale(0.97);
             }
             .hud-btn.is-muted {
-                border-color: rgba(255, 115, 135, 0.55);
+                border-color: rgba(255, 115, 135, 0.60);
                 color: #ffd6dd;
             }
             .hud-btn.is-active {
-                border-color: rgba(100, 210, 255, 0.75);
-                background: linear-gradient(135deg, rgba(0, 160, 215, 0.55), rgba(20, 40, 70, 0.88));
+                border-color: rgba(100, 210, 255, 0.80);
+                background: linear-gradient(135deg, rgba(0, 160, 215, 0.60), rgba(20, 40, 70, 0.90));
             }
             .hud-btn span {
                 display: inline-flex;
@@ -437,12 +613,27 @@ struct WebMediaContainerView: NSViewRepresentable {
         webView.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, WKScriptMessageHandler {
         var currentURL: URL
         var mutedByDefault: Bool
+        weak var hostView: VideoPlayerHostView?
+
         init(currentURL: URL, mutedByDefault: Bool) {
             self.currentURL = currentURL
             self.mutedByDefault = mutedByDefault
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any],
+                  let action = body["action"] as? String else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let hostView = self?.hostView else { return }
+                if action == "toggleFullscreen" {
+                    hostView.toggleFullscreen()
+                } else if action == "exitFullscreen" {
+                    hostView.exitFullscreen()
+                }
+            }
         }
     }
 }
