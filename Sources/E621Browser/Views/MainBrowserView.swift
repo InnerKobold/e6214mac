@@ -4,6 +4,7 @@ struct MainBrowserView: View {
     @ObservedObject var viewModel: BrowserViewModel
     @ObservedObject var settings = AppSettings.shared
     @StateObject private var massDownloaderVM = MassDownloaderViewModel()
+    @StateObject private var poolBrowserVM = PoolBrowserViewModel()
     @ViewState private var showInspector: Bool = true
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -14,9 +15,17 @@ struct MainBrowserView: View {
         } detail: {
             HSplitView {
                 Group {
-                    if viewModel.sidebarSelection == .massDownloader {
+                    switch viewModel.sidebarSelection {
+                    case .massDownloader:
                         MassDownloaderView(downloaderVM: massDownloaderVM, browserVM: viewModel)
-                    } else {
+                    case .pools:
+                        PoolBrowserView(
+                            poolVM: poolBrowserVM,
+                            browserVM: viewModel,
+                            massDownloaderVM: massDownloaderVM,
+                            showInspector: $showInspector
+                        )
+                    default:
                         centerFeedColumn
                     }
                 }
@@ -101,6 +110,12 @@ struct MainBrowserView: View {
         .task {
             await viewModel.ensureInitialLoad()
         }
+        .onChange(of: viewModel.requestedPoolIdToOpen) { _, poolId in
+            if let poolId {
+                poolBrowserVM.openPoolById(poolId)
+                viewModel.requestedPoolIdToOpen = nil
+            }
+        }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.statusToast {
                 HStack(spacing: 8) {
@@ -138,6 +153,10 @@ struct MainBrowserView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
+
+                NavigationLink(value: SidebarDestination.pools) {
+                    Label("Pool Browser", systemImage: "books.vertical.fill")
                 }
 
                 NavigationLink(value: SidebarDestination.massDownloader) {

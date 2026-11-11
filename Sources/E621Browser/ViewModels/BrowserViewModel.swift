@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 enum SidebarDestination: Hashable {
     case browse
     case favorites
+    case pools
     case massDownloader
     case savedSearch(String)
 }
@@ -39,6 +40,7 @@ final class BrowserViewModel: ObservableObject {
 
     // Pool details cache for selected post
     @Published var loadedPools: [Int: E621Pool] = [:]
+    @Published var requestedPoolIdToOpen: Int? = nil
 
     // Track in-flight favorite requests by post ID
     @Published var favoritingPostIds: Set<Int> = []
@@ -96,7 +98,7 @@ final class BrowserViewModel: ObservableObject {
         case .savedSearch(let query):
             searchText = query
             Task { await loadPosts(resetPage: true) }
-        case .massDownloader, .none:
+        case .pools, .massDownloader, .none:
             break
         }
     }
@@ -333,6 +335,11 @@ final class BrowserViewModel: ObservableObject {
         if let pool = try? await E621APIClient.shared.fetchPool(id: poolId) {
             loadedPools[poolId] = pool
         }
+    }
+
+    func openPoolInBrowser(_ poolId: Int) {
+        requestedPoolIdToOpen = poolId
+        sidebarSelection = .pools
     }
 
     // MARK: - Downloading

@@ -288,14 +288,14 @@ struct PostDetailInspectorView: View {
                                 .font(.caption)
                                 .foregroundStyle(.purple)
                             if let pool = viewModel.loadedPools[poolId] {
-                                Button("Pool: \(pool.formattedName) (\(pool.postCount) posts)") {
-                                    viewModel.searchForTag("pool:\(poolId)")
+                                Button("Pool: \(pool.formattedName) (\(pool.postCount) pages)") {
+                                    viewModel.openPoolInBrowser(poolId)
                                 }
                                 .buttonStyle(.link)
                                 .font(.caption.weight(.medium))
                             } else {
-                                Button("Browse Pool #\(poolId)") {
-                                    viewModel.searchForTag("pool:\(poolId)")
+                                Button("Open Pool #\(poolId)") {
+                                    viewModel.openPoolInBrowser(poolId)
                                 }
                                 .buttonStyle(.link)
                                 .font(.caption)

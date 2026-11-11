@@ -238,6 +238,38 @@ actor E621APIClient {
         }
     }
 
+    /// Searches and lists pools (`GET /pools.json`)
+    func fetchPools(
+        nameQuery: String = "",
+        category: PoolCategoryFilter = .all,
+        order: PoolSortOrder = .updatedAt,
+        page: Int = 1,
+        limit: Int = 40
+    ) async throws -> [E621Pool] {
+        var queryItems = [
+            URLQueryItem(name: "limit", value: String(min(max(limit, 1), 100))),
+            URLQueryItem(name: "page", value: String(max(page, 1))),
+            URLQueryItem(name: "search[order]", value: order.rawValue)
+        ]
+
+        let trimmedName = nameQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            queryItems.append(URLQueryItem(name: "search[name_matches]", value: trimmedName))
+        }
+
+        if let categoryVal = category.apiValue {
+            queryItems.append(URLQueryItem(name: "search[category]", value: categoryVal))
+        }
+
+        let request = try makeRequest(path: "/pools.json", queryItems: queryItems)
+        let (data, _) = try await performData(for: request)
+        do {
+            return try JSONDecoder().decode([E621Pool].self, from: data)
+        } catch {
+            throw E621APIError.decodingError(error)
+        }
+    }
+
     /// Tests whether the configured Username and API Key authenticate properly
     func verifyCredentials() async throws -> Int {
         let settings = AppSettings.shared

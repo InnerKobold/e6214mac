@@ -610,7 +610,41 @@ struct AutocompleteTag: Codable, Identifiable, Hashable {
     }
 }
 
-// MARK: - Pool Model
+// MARK: - Pool Models & Filters
+
+enum PoolSortOrder: String, CaseIterable, Identifiable {
+    case updatedAt = "updated_at"
+    case postCount = "post_count"
+    case createdAt = "created_at"
+    case name = "name"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .updatedAt: return "Recently Updated"
+        case .postCount: return "Most Pages"
+        case .createdAt: return "Newest Created"
+        case .name: return "Alphabetical"
+        }
+    }
+}
+
+enum PoolCategoryFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case series = "Series"
+    case collection = "Collection"
+
+    var id: String { rawValue }
+
+    var apiValue: String? {
+        switch self {
+        case .all: return nil
+        case .series: return "series"
+        case .collection: return "collection"
+        }
+    }
+}
 
 struct E621Pool: Codable, Identifiable, Hashable {
     let id: Int
@@ -618,11 +652,18 @@ struct E621Pool: Codable, Identifiable, Hashable {
     let description: String?
     let postIds: [Int]
     let postCount: Int
+    let category: String
+    let creatorName: String?
+    let updatedAt: String?
+    let isActive: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, name, description
+        case id, name, description, category
         case postIds = "post_ids"
         case postCount = "post_count"
+        case creatorName = "creator_name"
+        case updatedAt = "updated_at"
+        case isActive = "is_active"
     }
 
     init(from decoder: Decoder) throws {
@@ -632,9 +673,21 @@ struct E621Pool: Codable, Identifiable, Hashable {
         self.description = try? c.decodeIfPresent(String.self, forKey: .description)
         self.postIds = (try? c.decodeIfPresent([Int].self, forKey: .postIds)) ?? []
         self.postCount = (try? c.decodeIfPresent(Int.self, forKey: .postCount)) ?? 0
+        self.category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? "series"
+        self.creatorName = try? c.decodeIfPresent(String.self, forKey: .creatorName)
+        self.updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
+        self.isActive = (try? c.decodeIfPresent(Bool.self, forKey: .isActive)) ?? true
     }
 
     var formattedName: String {
         name.replacingOccurrences(of: "_", with: " ")
+    }
+
+    var categoryDisplay: String {
+        category.capitalized
+    }
+
+    var isSeries: Bool {
+        category.lowercased() == "series"
     }
 }
