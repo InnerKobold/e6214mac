@@ -186,22 +186,32 @@ private final class FullscreenKeyWindow: NSWindow {
     }
 }
 
-final class VideoPlayerHostView: NSView {
-    let webView: WKWebView
-    private var fullscreenWindow: FullscreenKeyWindow?
-    private weak var previousMainWindow: NSWindow?
-    private var keyEventMonitor: Any?
-    private(set) var isFullscreen: Bool = false
+/// Native AppKit pill button that accepts the very first mouse click without requiring prior window/view focus.
+private final class NativeHUDButtonView: NSView {
+    private let iconView = NSImageView()
+    private let titleField = NSTextField(labelWithString: "")
+    private var trackingArea: NSTrackingArea?
+    private var isHovered = false
+    var onPress: (() -> Void)?
 
-    init(webView: WKWebView) {
-        self.webView = webView
+    init(title: String, symbolName: String) {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.cornerRadius = 15
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1.1
 
-        webView.frame = bounds
-        webView.autoresizingMask = [.width, .height]
-        addSubview(webView)
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.contentTintColor = .white
+
+        titleField.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        titleField.textColor = .white
+        titleField.lineBreakMode = .byClipping
+
+        addSubview(iconView)
+        addSubview(titleField)
+
+        configure(title: title, symbolName: symbolName, accent: .cyan, isHighlighted: false)
     }
 
     @available(*, unavailable)
@@ -209,10 +219,249 @@ final class VideoPlayerHostView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        alphaValue = 1.0
+        NSCursor.pointingHand.push()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        alphaValue = 0.94
+        NSCursor.pop()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        alphaValue = 0.78
+        onPress?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.alphaValue = self?.isHovered == true ? 1.0 : 0.94
+        }
+    }
+
+    func configure(title: String, symbolName: String, accent: NSColor, isHighlighted: Bool) {
+        titleField.stringValue = title
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: title)?.withSymbolConfiguration(config)
+        iconView.contentTintColor = isHighlighted ? accent : .white
+
+        if isHighlighted {
+            layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.18, blue: 0.30, alpha: 0.92).cgColor
+            layer?.borderColor = accent.withAlphaComponent(0.85).cgColor
+        } else {
+            layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.11, blue: 0.19, alpha: 0.88).cgColor
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
+        }
+
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    var preferredSize: NSSize {
+        titleField.sizeToFit()
+        let textWidth = titleField.frame.width
+        return NSSize(width: 12 + 15 + 6 + textWidth + 13, height: 30)
+    }
+
+    override func layout() {
+        super.layout()
+        titleField.sizeToFit()
+        let iconSize: CGFloat = 15
+        iconView.frame = NSRect(
+            x: 12,
+            y: (bounds.height - iconSize) / 2.0,
+            width: iconSize,
+            height: iconSize
+        )
+        let textHeight = titleField.frame.height
+        titleField.frame = NSRect(
+            x: iconView.frame.maxX + 6,
+            y: (bounds.height - textHeight) / 2.0,
+            width: titleField.frame.width,
+            height: textHeight
+        )
+    }
+}
+
+final class VideoPlayerHostView: NSView {
+    let webView: WKWebView
+    private var fullscreenWindow: FullscreenKeyWindow?
+    private weak var previousMainWindow: NSWindow?
+    private var keyEventMonitor: Any?
+    private(set) var isFullscreen: Bool = false
+    private(set) var isMuted: Bool = true
+    var isVideoMode: Bool = true {
+        didSet {
+            updateHUDVisibility()
+        }
+    }
+
+    private let muteButton = NativeHUDButtonView(title: "Muted", symbolName: "speaker.slash.fill")
+    private let fullscreenButton = NativeHUDButtonView(title: "Fullscreen", symbolName: "arrow.up.left.and.arrow.down.right")
+
+    init(webView: WKWebView, initiallyMuted: Bool, isVideo: Bool) {
+        self.webView = webView
+        self.isMuted = initiallyMuted
+        self.isVideoMode = isVideo
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+
+        webView.frame = bounds
+        webView.autoresizingMask = [.width, .height]
+        addSubview(webView)
+
+        muteButton.onPress = { [weak self] in
+            self?.toggleMuteFromNativeHUD()
+        }
+        fullscreenButton.onPress = { [weak self] in
+            self?.toggleFullscreen()
+        }
+
+        addSubview(muteButton)
+        addSubview(fullscreenButton)
+
+        updateMuteButtonAppearance()
+        updateFullscreenButtonAppearance()
+        updateHUDVisibility()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
     override func layout() {
         super.layout()
         if !isFullscreen && webView.superview === self {
             webView.frame = bounds
+            layoutHUDButtons(in: self, isFullscreenLayout: false, screen: nil)
+        }
+    }
+
+    private func layoutHUDButtons(in container: NSView, isFullscreenLayout: Bool, screen: NSScreen?) {
+        guard isVideoMode else { return }
+        let fsSize = fullscreenButton.preferredSize
+        let muteSize = muteButton.preferredSize
+
+        // In fullscreen, offset below the macOS menu bar / notch so the top-right hot zone never steals clicks
+        let topMargin: CGFloat
+        let rightMargin: CGFloat
+        if isFullscreenLayout, let screen {
+            let menuBarInset = max(screen.frame.maxY - screen.visibleFrame.maxY, 28)
+            topMargin = menuBarInset + 14
+            rightMargin = 22
+        } else {
+            topMargin = 12
+            rightMargin = 12
+        }
+
+        let yPos = container.bounds.height - topMargin - fsSize.height
+        fullscreenButton.frame = NSRect(
+            x: container.bounds.width - rightMargin - fsSize.width,
+            y: max(12, yPos),
+            width: fsSize.width,
+            height: fsSize.height
+        )
+        muteButton.frame = NSRect(
+            x: fullscreenButton.frame.minX - 8 - muteSize.width,
+            y: max(12, yPos),
+            width: muteSize.width,
+            height: muteSize.height
+        )
+    }
+
+    private func updateHUDVisibility() {
+        muteButton.isHidden = !isVideoMode
+        fullscreenButton.isHidden = !isVideoMode
+    }
+
+    func setMutedState(_ muted: Bool, syncToWebView: Bool) {
+        isMuted = muted
+        updateMuteButtonAppearance()
+        if syncToWebView && isVideoMode {
+            let js = """
+            (function() {
+                const v = document.getElementById('post-video');
+                if (v) {
+                    v.muted = \(muted ? "true" : "false");
+                    if (!v.muted && v.volume === 0) { v.volume = 1.0; }
+                }
+            })();
+            """
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    private func toggleMuteFromNativeHUD() {
+        setMutedState(!isMuted, syncToWebView: true)
+    }
+
+    private func updateMuteButtonAppearance() {
+        if isMuted {
+            muteButton.configure(
+                title: "Muted",
+                symbolName: "speaker.slash.fill",
+                accent: .systemPink,
+                isHighlighted: true
+            )
+        } else {
+            muteButton.configure(
+                title: "Audio On",
+                symbolName: "speaker.wave.2.fill",
+                accent: .systemCyan,
+                isHighlighted: false
+            )
+        }
+        if isFullscreen, let contentView = fullscreenWindow?.contentView {
+            layoutHUDButtons(in: contentView, isFullscreenLayout: true, screen: fullscreenWindow?.screen)
+        } else {
+            layoutHUDButtons(in: self, isFullscreenLayout: false, screen: nil)
+        }
+    }
+
+    private func updateFullscreenButtonAppearance() {
+        if isFullscreen {
+            fullscreenButton.configure(
+                title: "Exit Fullscreen (Esc)",
+                symbolName: "arrow.down.right.and.arrow.up.left",
+                accent: .systemCyan,
+                isHighlighted: true
+            )
+        } else {
+            fullscreenButton.configure(
+                title: "Fullscreen",
+                symbolName: "arrow.up.left.and.arrow.down.right",
+                accent: .systemCyan,
+                isHighlighted: false
+            )
         }
     }
 
@@ -231,6 +480,7 @@ final class VideoPlayerHostView: NSView {
 
         isFullscreen = true
         previousMainWindow = sourceWindow
+        updateFullscreenButtonAppearance()
 
         let screenFrame = screen.frame
         let fsWindow = FullscreenKeyWindow(
@@ -239,10 +489,11 @@ final class VideoPlayerHostView: NSView {
             backing: .buffered,
             defer: false
         )
-        fsWindow.level = .mainMenu + 1
+        fsWindow.level = .statusBar + 1
         fsWindow.backgroundColor = .black
         fsWindow.isOpaque = true
         fsWindow.hasShadow = false
+        fsWindow.acceptsMouseMovedEvents = true
         fsWindow.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
         fsWindow.isReleasedWhenClosed = false
         fsWindow.onEscapePressed = { [weak self] in
@@ -255,13 +506,19 @@ final class VideoPlayerHostView: NSView {
         fsWindow.contentView = contentView
 
         webView.removeFromSuperview()
+        muteButton.removeFromSuperview()
+        fullscreenButton.removeFromSuperview()
+
         webView.frame = contentView.bounds
         webView.autoresizingMask = [.width, .height]
         contentView.addSubview(webView)
+        contentView.addSubview(muteButton)
+        contentView.addSubview(fullscreenButton)
+
+        layoutHUDButtons(in: contentView, isFullscreenLayout: true, screen: screen)
 
         fsWindow.setFrame(screenFrame, display: true)
         fsWindow.makeKeyAndOrderFront(nil)
-        fsWindow.makeFirstResponder(webView)
         fullscreenWindow = fsWindow
 
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -273,12 +530,13 @@ final class VideoPlayerHostView: NSView {
             return event
         }
 
-        webView.evaluateJavaScript("window.__setFullscreenState && window.__setFullscreenState(true);", completionHandler: nil)
+        webView.evaluateJavaScript("document.body.classList.add('is-fullscreen');", completionHandler: nil)
     }
 
     func exitFullscreen() {
         guard isFullscreen else { return }
         isFullscreen = false
+        updateFullscreenButtonAppearance()
 
         if let monitor = keyEventMonitor {
             NSEvent.removeMonitor(monitor)
@@ -286,9 +544,16 @@ final class VideoPlayerHostView: NSView {
         }
 
         webView.removeFromSuperview()
+        muteButton.removeFromSuperview()
+        fullscreenButton.removeFromSuperview()
+
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
         addSubview(webView)
+        addSubview(muteButton)
+        addSubview(fullscreenButton)
+
+        layoutHUDButtons(in: self, isFullscreenLayout: false, screen: nil)
         needsLayout = true
         layoutSubtreeIfNeeded()
 
@@ -302,7 +567,7 @@ final class VideoPlayerHostView: NSView {
             prev.makeKeyAndOrderFront(nil)
         }
 
-        webView.evaluateJavaScript("window.__setFullscreenState && window.__setFullscreenState(false);", completionHandler: nil)
+        webView.evaluateJavaScript("document.body.classList.remove('is-fullscreen');", completionHandler: nil)
     }
 }
 
@@ -324,7 +589,11 @@ struct WebMediaContainerView: NSViewRepresentable {
         webView.customUserAgent = AppSettings.shared.userAgent
         webView.setValue(false, forKey: "drawsBackground")
 
-        let hostView = VideoPlayerHostView(webView: webView)
+        let hostView = VideoPlayerHostView(
+            webView: webView,
+            initiallyMuted: mutedByDefault,
+            isVideo: isVideo
+        )
         context.coordinator.hostView = hostView
 
         loadHTML(into: webView, url: mediaURL, muted: mutedByDefault)
@@ -333,23 +602,15 @@ struct WebMediaContainerView: NSViewRepresentable {
 
     func updateNSView(_ hostView: VideoPlayerHostView, context: Context) {
         let webView = hostView.webView
+        hostView.isVideoMode = isVideo
         if context.coordinator.currentURL != mediaURL {
             context.coordinator.currentURL = mediaURL
             context.coordinator.mutedByDefault = mutedByDefault
+            hostView.setMutedState(mutedByDefault, syncToWebView: false)
             loadHTML(into: webView, url: mediaURL, muted: mutedByDefault)
         } else if context.coordinator.mutedByDefault != mutedByDefault {
             context.coordinator.mutedByDefault = mutedByDefault
-            if isVideo {
-                let js = """
-                (function() {
-                    const v = document.getElementById('post-video');
-                    if (v) {
-                        v.muted = \(mutedByDefault ? "true" : "false");
-                    }
-                })();
-                """
-                webView.evaluateJavaScript(js, completionHandler: nil)
-            }
+            hostView.setMutedState(mutedByDefault, syncToWebView: true)
         }
     }
 
@@ -374,127 +635,44 @@ struct WebMediaContainerView: NSViewRepresentable {
             elementHTML = """
             <div id="video-wrapper">
                 <video id="post-video" src="\(escapedURL)" controls autoplay loop playsinline \(mutedAttr)></video>
-                <div id="glass-hud" class="glass-hud">
-                    <button id="mute-btn" class="hud-btn" type="button" title="Toggle Mute (M)">
-                        <span id="mute-icon"></span>
-                        <span id="mute-label"></span>
-                    </button>
-                    <button id="fs-btn" class="hud-btn" type="button" title="Toggle Fullscreen (Double-click video or press Esc)">
-                        <span id="fs-icon"></span>
-                        <span id="fs-label">Fullscreen</span>
-                    </button>
-                </div>
             </div>
             <script>
             (function() {
                 const video = document.getElementById('post-video');
-                const hud = document.getElementById('glass-hud');
-                const muteBtn = document.getElementById('mute-btn');
-                const muteIcon = document.getElementById('mute-icon');
-                const muteLabel = document.getElementById('mute-label');
-                const fsBtn = document.getElementById('fs-btn');
-                const fsIcon = document.getElementById('fs-icon');
-                const fsLabel = document.getElementById('fs-label');
-
-                let isFullscreen = false;
-                let idleTimer = null;
-
                 const shouldMuteInitially = \(mutedJSBool);
                 video.defaultMuted = shouldMuteInitially;
                 video.muted = shouldMuteInitially;
 
-                const speakerMutedSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
-                const speakerUnmutedSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
-                const enterFsSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
-                const exitFsSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
-
-                function updateMuteUI() {
-                    if (video.muted || video.volume === 0) {
-                        muteIcon.innerHTML = speakerMutedSVG;
-                        muteLabel.textContent = 'Muted';
-                        muteBtn.classList.add('is-muted');
-                    } else {
-                        muteIcon.innerHTML = speakerUnmutedSVG;
-                        muteLabel.textContent = 'Audio On';
-                        muteBtn.classList.remove('is-muted');
-                    }
-                }
-
-                function updateFullscreenUI() {
-                    if (isFullscreen) {
-                        fsIcon.innerHTML = exitFsSVG;
-                        fsLabel.textContent = 'Exit Fullscreen';
-                        fsBtn.classList.add('is-active');
-                        document.body.classList.add('is-fullscreen');
-                    } else {
-                        fsIcon.innerHTML = enterFsSVG;
-                        fsLabel.textContent = 'Fullscreen';
-                        fsBtn.classList.remove('is-active');
-                        document.body.classList.remove('is-fullscreen');
-                        hud.classList.remove('hud-hidden');
-                    }
-                }
-
-                window.__setFullscreenState = function(active) {
-                    isFullscreen = !!active;
-                    updateFullscreenUI();
-                };
-
-                function requestToggleFullscreen() {
+                function notifyMuteState() {
                     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
-                        window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'toggleFullscreen' });
+                        window.webkit.messageHandlers.videoPlayer.postMessage({
+                            action: 'muteChanged',
+                            muted: (video.muted || video.volume === 0)
+                        });
                     }
                 }
-
-                muteBtn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    video.muted = !video.muted;
-                    if (!video.muted && video.volume === 0) {
-                        video.volume = 1.0;
-                    }
-                    updateMuteUI();
-                });
-
-                fsBtn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    requestToggleFullscreen();
-                });
 
                 video.addEventListener('dblclick', function(e) {
                     e.preventDefault();
-                    requestToggleFullscreen();
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
+                        window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'toggleFullscreen' });
+                    }
+                });
+
+                video.addEventListener('volumechange', notifyMuteState);
+                video.addEventListener('loadedmetadata', function() {
+                    video.muted = shouldMuteInitially;
+                    notifyMuteState();
                 });
 
                 window.addEventListener('keydown', function(e) {
-                    if (e.key === 'Escape' && isFullscreen) {
+                    if (e.key === 'Escape') {
                         e.preventDefault();
                         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
                             window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'exitFullscreen' });
                         }
-                    } else if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-                        video.muted = !video.muted;
-                        updateMuteUI();
                     }
                 });
-
-                window.addEventListener('mousemove', function() {
-                    hud.classList.remove('hud-hidden');
-                    if (idleTimer) clearTimeout(idleTimer);
-                    if (isFullscreen) {
-                        idleTimer = setTimeout(function() {
-                            hud.classList.add('hud-hidden');
-                        }, 2400);
-                    }
-                });
-
-                video.addEventListener('volumechange', updateMuteUI);
-                video.addEventListener('loadedmetadata', function() {
-                    video.muted = shouldMuteInitially;
-                    updateMuteUI();
-                });
-
-                updateMuteUI();
-                updateFullscreenUI();
             })();
             </script>
             """
@@ -517,7 +695,6 @@ struct WebMediaContainerView: NSViewRepresentable {
                 height: 100%;
                 background: transparent;
                 overflow: hidden;
-                font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
                 user-select: none;
                 -webkit-user-select: none;
             }
@@ -548,61 +725,6 @@ struct WebMediaContainerView: NSViewRepresentable {
                 object-fit: contain !important;
                 outline: none;
             }
-            .glass-hud {
-                position: fixed;
-                top: 14px;
-                right: 14px;
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                z-index: 9999;
-                opacity: 0.94;
-                transition: opacity 0.22s ease;
-            }
-            .glass-hud:hover {
-                opacity: 1.0 !important;
-            }
-            .glass-hud.hud-hidden {
-                opacity: 0.0;
-            }
-            .hud-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: 7px 13px;
-                border-radius: 999px;
-                border: 1px solid rgba(255, 255, 255, 0.30);
-                background: linear-gradient(135deg, rgba(20, 30, 48, 0.85), rgba(10, 16, 28, 0.90));
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
-                color: #ffffff;
-                font-size: 12px;
-                font-weight: 600;
-                letter-spacing: 0.1px;
-                cursor: pointer;
-                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-                transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
-            }
-            .hud-btn:hover {
-                transform: scale(1.03);
-                border-color: rgba(100, 210, 255, 0.70);
-                background: linear-gradient(135deg, rgba(30, 46, 72, 0.92), rgba(16, 26, 44, 0.95));
-            }
-            .hud-btn:active {
-                transform: scale(0.97);
-            }
-            .hud-btn.is-muted {
-                border-color: rgba(255, 115, 135, 0.60);
-                color: #ffd6dd;
-            }
-            .hud-btn.is-active {
-                border-color: rgba(100, 210, 255, 0.80);
-                background: linear-gradient(135deg, rgba(0, 160, 215, 0.60), rgba(20, 40, 70, 0.90));
-            }
-            .hud-btn span {
-                display: inline-flex;
-                align-items: center;
-            }
         </style>
         </head>
         <body>
@@ -632,6 +754,8 @@ struct WebMediaContainerView: NSViewRepresentable {
                     hostView.toggleFullscreen()
                 } else if action == "exitFullscreen" {
                     hostView.exitFullscreen()
+                } else if action == "muteChanged", let muted = body["muted"] as? Bool {
+                    hostView.setMutedState(muted, syncToWebView: false)
                 }
             }
         }
