@@ -36,6 +36,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var defaultSortOrder: PostSortOrder {
+        didSet {
+            defaults.set(defaultSortOrder.rawValue, forKey: "e621_default_sort_order")
+        }
+    }
+
     @Published var useSampleForViewing: Bool {
         didSet {
             defaults.set(useSampleForViewing, forKey: "e621_use_sample")
@@ -167,6 +173,12 @@ final class AppSettings: ObservableObject {
         }
         let savedLimit = defaults.integer(forKey: "e621_posts_per_page")
         self.postsPerPage = savedLimit > 0 ? savedLimit : 75
+        if let rawSort = defaults.string(forKey: "e621_default_sort_order"),
+           let parsedSort = PostSortOrder(rawValue: rawSort) {
+            self.defaultSortOrder = parsedSort
+        } else {
+            self.defaultSortOrder = .newest
+        }
         if defaults.object(forKey: "e621_use_sample") != nil {
             self.useSampleForViewing = defaults.bool(forKey: "e621_use_sample")
         } else {

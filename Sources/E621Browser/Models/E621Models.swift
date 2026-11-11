@@ -41,7 +41,7 @@ enum PostRatingFilter: String, CaseIterable, Identifiable {
     }
 }
 
-enum PostSortOrder: String, CaseIterable, Identifiable {
+enum PostSortOrder: String, CaseIterable, Identifiable, Codable {
     case newest = "Newest"
     case hot = "Hot"
     case score = "Highest Score"

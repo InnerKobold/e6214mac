@@ -24,7 +24,7 @@ final class BrowserViewModel: ObservableObject {
 
     @Published var searchText: String = ""
     @Published var ratingFilter: PostRatingFilter = .all
-    @Published var sortOrder: PostSortOrder = .newest
+    @Published var sortOrder: PostSortOrder = AppSettings.shared.defaultSortOrder
     @Published var currentPage: Int = 1
     @Published var thumbnailSize: Double = 185
 

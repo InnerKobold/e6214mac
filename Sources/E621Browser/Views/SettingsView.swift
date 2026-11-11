@@ -101,6 +101,12 @@ struct SettingsView: View {
                     }
                 }
 
+                Picker("Default Sort on Launch", selection: $settings.defaultSortOrder) {
+                    ForEach(PostSortOrder.allCases) { order in
+                        Text(order.rawValue).tag(order)
+                    }
+                }
+
                 Picker("Posts Per Page", selection: $settings.postsPerPage) {
                     Text("40 posts").tag(40)
                     Text("75 posts (Default)").tag(75)
