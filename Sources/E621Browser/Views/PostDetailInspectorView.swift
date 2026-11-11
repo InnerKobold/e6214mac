@@ -127,10 +127,32 @@ struct PostDetailInspectorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Post #\(post.id)")
                         .font(.title3.bold())
-                    Text("by \(post.artistSummary)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text("by \(post.artistSummary)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        let cleanArtists = post.tags.artist.filter { $0 != "conditional_dnp" && $0 != "sound_warning" }
+                        if let primaryArtist = cleanArtists.first {
+                            let isFollowingArtist = AppSettings.shared.isFollowingTag(primaryArtist)
+                            Button {
+                                viewModel.toggleFollowTag(primaryArtist)
+                            } label: {
+                                Label(
+                                    isFollowingArtist ? "Following" : "Follow Artist",
+                                    systemImage: isFollowingArtist ? "bell.badge.fill" : "bell"
+                                )
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(isFollowingArtist ? .pink : .cyan)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .liquidGlassCapsule(isActive: false, tint: isFollowingArtist ? .pink : .cyan)
+                            }
+                            .buttonStyle(.plain)
+                            .help(isFollowingArtist ? "Unfollow \(primaryArtist)'s upload history" : "Follow \(primaryArtist) to see new uploads when opening the app")
+                        }
+                    }
                 }
 
                 Spacer()
@@ -349,6 +371,14 @@ struct PostDetailInspectorView: View {
                                     Label("Exclude -\(tag) from Search", systemImage: "minus.circle")
                                 }
                                 Divider()
+                                Button {
+                                    viewModel.toggleFollowTag(tag)
+                                } label: {
+                                    Label(
+                                        AppSettings.shared.isFollowingTag(tag) ? "Unfollow Tag Upload History" : "Follow Tag Upload History",
+                                        systemImage: AppSettings.shared.isFollowingTag(tag) ? "bell.slash" : "bell.badge"
+                                    )
+                                }
                                 Button {
                                     AppSettings.shared.toggleSavedSearch(tag)
                                     viewModel.showToast(

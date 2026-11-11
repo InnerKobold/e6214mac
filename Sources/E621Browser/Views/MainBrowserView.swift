@@ -5,6 +5,7 @@ struct MainBrowserView: View {
     @ObservedObject var settings = AppSettings.shared
     @StateObject private var massDownloaderVM = MassDownloaderViewModel()
     @StateObject private var poolBrowserVM = PoolBrowserViewModel()
+    @StateObject private var followedTagsVM = FollowedTagsViewModel()
     @ViewState private var showInspector: Bool = true
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -16,6 +17,13 @@ struct MainBrowserView: View {
             HSplitView {
                 Group {
                     switch viewModel.sidebarSelection {
+                    case .followedTags:
+                        FollowedTagsView(
+                            followedVM: followedTagsVM,
+                            browserVM: viewModel,
+                            massDownloaderVM: massDownloaderVM,
+                            showInspector: $showInspector
+                        )
                     case .massDownloader:
                         MassDownloaderView(downloaderVM: massDownloaderVM, browserVM: viewModel)
                     case .pools:
@@ -125,11 +133,18 @@ struct MainBrowserView: View {
         }
         .task {
             await viewModel.ensureInitialLoad()
+            await followedTagsVM.performStartupCheckIfNeeded(browserVM: viewModel)
         }
         .onChange(of: viewModel.requestedPoolIdToOpen) { _, poolId in
             if let poolId {
                 poolBrowserVM.openPoolById(poolId)
                 viewModel.requestedPoolIdToOpen = nil
+            }
+        }
+        .onChange(of: viewModel.requestedTagToFollow) { _, tagQuery in
+            if let tagQuery {
+                followedTagsVM.followTagQuery(tagQuery)
+                viewModel.requestedTagToFollow = nil
             }
         }
         .overlay(alignment: .bottom) {
@@ -167,6 +182,24 @@ struct MainBrowserView: View {
                             Image(systemName: "lock.fill")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                NavigationLink(value: SidebarDestination.followedTags) {
+                    HStack {
+                        Label("Followed Tags", systemImage: "bell.badge.fill")
+                        Spacer()
+                        if followedTagsVM.isChecking {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else if followedTagsVM.totalNewPostsCount > 0 {
+                            Text("\(followedTagsVM.totalNewPostsCount) NEW")
+                                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.pink, in: Capsule())
                         }
                     }
                 }
@@ -324,6 +357,16 @@ struct MainBrowserView: View {
                 .help("Open Mass Downloader with current search tags")
 
                 if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let isFollowing = settings.isFollowingTag(viewModel.searchText)
+                    Button {
+                        viewModel.toggleFollowTag(viewModel.searchText)
+                    } label: {
+                        Image(systemName: isFollowing ? "bell.badge.fill" : "bell")
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .pink, isProminent: isFollowing))
+                    .help(isFollowing ? "Unfollow this tag's upload history" : "Follow this tag or tag set for new uploads since last open")
+
                     let isSaved = settings.isSavedSearch(viewModel.searchText)
                     Button {
                         settings.toggleSavedSearch(viewModel.searchText)

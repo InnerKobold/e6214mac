@@ -705,3 +705,43 @@ struct E621Pool: Codable, Identifiable, Hashable {
         category.lowercased() == "series"
     }
 }
+
+// MARK: - Followed Tag Upload History Models
+
+struct FollowedTagSubscription: Codable, Identifiable, Hashable {
+    let id: UUID
+    var query: String
+    var addedAt: Date
+    /// Highest post ID already known as of the previous time the app was opened (or when marked seen).
+    /// Posts with `id > baselinePostId` are shown as new uploads since last open.
+    var baselinePostId: Int?
+    /// Highest post ID observed during the current app session. Rolled into `baselinePostId` on the next app launch.
+    var latestObservedPostId: Int?
+    var lastCheckedAt: Date?
+    var previousSessionCheckedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        query: String,
+        addedAt: Date = Date(),
+        baselinePostId: Int? = nil,
+        latestObservedPostId: Int? = nil,
+        lastCheckedAt: Date? = nil,
+        previousSessionCheckedAt: Date? = nil
+    ) {
+        self.id = id
+        self.query = query
+        self.addedAt = addedAt
+        self.baselinePostId = baselinePostId
+        self.latestObservedPostId = latestObservedPostId
+        self.lastCheckedAt = lastCheckedAt
+        self.previousSessionCheckedAt = previousSessionCheckedAt
+    }
+}
+
+enum FollowedFeedFilter: String, CaseIterable, Identifiable {
+    case newOnly = "New Since Last Open"
+    case allRecent = "Recent Upload History"
+
+    var id: String { rawValue }
+}

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 enum SidebarDestination: Hashable {
     case browse
     case favorites
+    case followedTags
     case pools
     case massDownloader
     case savedSearch(String)
@@ -42,6 +43,7 @@ final class BrowserViewModel: ObservableObject {
     // Pool details cache for selected post
     @Published var loadedPools: [Int: E621Pool] = [:]
     @Published var requestedPoolIdToOpen: Int? = nil
+    @Published var requestedTagToFollow: String? = nil
 
     // Track in-flight favorite requests by post ID
     @Published var favoritingPostIds: Set<Int> = []
@@ -99,7 +101,7 @@ final class BrowserViewModel: ObservableObject {
         case .savedSearch(let query):
             searchText = query
             Task { await loadPosts(resetPage: true) }
-        case .pools, .massDownloader, .none:
+        case .followedTags, .pools, .massDownloader, .none:
             break
         }
     }
@@ -346,6 +348,18 @@ final class BrowserViewModel: ObservableObject {
     func openPoolInBrowser(_ poolId: Int) {
         requestedPoolIdToOpen = poolId
         sidebarSelection = .pools
+    }
+
+    func toggleFollowTag(_ tagQuery: String) {
+        let trimmed = tagQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if AppSettings.shared.isFollowingTag(trimmed) {
+            AppSettings.shared.unfollowTag(trimmed)
+            showToast("Unfollowed \"\(trimmed)\"")
+        } else {
+            requestedTagToFollow = trimmed
+            showToast("Following upload history for \"\(trimmed)\"")
+        }
     }
 
     // MARK: - Downloading

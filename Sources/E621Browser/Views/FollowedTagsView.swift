@@ -1,0 +1,455 @@
+import SwiftUI
+
+struct FollowedTagsView: View {
+    @ObservedObject var followedVM: FollowedTagsViewModel
+    @ObservedObject var browserVM: BrowserViewModel
+    @ObservedObject var massDownloaderVM: MassDownloaderViewModel
+    @ObservedObject var settings = AppSettings.shared
+    @Binding var showInspector: Bool
+    @FocusState private var isFollowInputFocused: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            LiquidGlassCanvasBackground()
+
+            mainFeedContent
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    followedHeaderPanel
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+                        .padding(.bottom, 6)
+                }
+
+            if !followedVM.autocompleteSuggestions.isEmpty && isFollowInputFocused {
+                autocompleteOverlay
+                    .padding(.leading, 26)
+                    .padding(.top, 56)
+            }
+        }
+    }
+
+    // MARK: - Top Header & Subscription Selector
+
+    private var followedHeaderPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Row 1: Follow Input + Refresh / Mark Seen Actions
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: "bell.badge.fill")
+                        .foregroundStyle(.pink)
+
+                    TextField(
+                        "Follow an artist or tag set (e.g., artist_name or canine rating:s)…",
+                        text: $followedVM.newTagInput
+                    )
+                    .textFieldStyle(.plain)
+                    .focused($isFollowInputFocused)
+                    .onSubmit {
+                        followedVM.followInputTag()
+                    }
+                    .onChange(of: followedVM.newTagInput) { _, newValue in
+                        followedVM.updateAutocomplete(for: newValue)
+                    }
+
+                    if !followedVM.newTagInput.isEmpty {
+                        Button {
+                            followedVM.newTagInput = ""
+                            followedVM.autocompleteSuggestions = []
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .liquidGlassCapsule(isActive: isFollowInputFocused, tint: .pink)
+
+                Button {
+                    followedVM.followInputTag()
+                } label: {
+                    Label("Follow Tag", systemImage: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .pink, isProminent: true))
+                .disabled(followedVM.newTagInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button {
+                    Task { await followedVM.checkAllFollowedTags() }
+                } label: {
+                    if followedVM.isChecking {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Label("Check Now", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
+                .disabled(followedVM.isChecking || settings.followedTags.isEmpty)
+                .help("Check all followed tags for new uploads")
+
+                if followedVM.totalNewPostsCount > 0 {
+                    Button {
+                        followedVM.markAsSeen(subscriptionId: followedVM.selectedSubscriptionId)
+                    } label: {
+                        Label("Mark Seen", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .green))
+                    .help("Mark new uploads as seen and advance baseline")
+                }
+            }
+
+            // Row 2: Followed Tag Pills Strip
+            if !settings.followedTags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        // "All Followed" Pill
+                        let isAllSelected = (followedVM.selectedSubscriptionId == nil)
+                        Button {
+                            followedVM.selectedSubscriptionId = nil
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "sparkles")
+                                    .font(.caption2)
+                                Text("All Followed (\(settings.followedTags.count))")
+                                    .font(.caption.weight(isAllSelected ? .bold : .medium))
+                                if followedVM.totalNewPostsCount > 0 {
+                                    Text("+\(followedVM.totalNewPostsCount) NEW")
+                                        .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.pink, in: Capsule())
+                                }
+                            }
+                            .foregroundStyle(isAllSelected ? .white : .primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .liquidGlassCapsule(isActive: isAllSelected, tint: .pink)
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(settings.followedTags) { sub in
+                            let isSelected = (followedVM.selectedSubscriptionId == sub.id)
+                            let newCount = followedVM.newCount(for: sub.id)
+                            Button {
+                                followedVM.selectedSubscriptionId = sub.id
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: newCount > 0 ? "bell.badge.fill" : "tag.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(newCount > 0 ? .pink : (isSelected ? .white : .cyan))
+
+                                    Text(sub.query)
+                                        .font(.caption.weight(isSelected ? .bold : .medium))
+                                        .lineLimit(1)
+
+                                    if newCount > 0 {
+                                        Text("+\(newCount)")
+                                            .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(Color.pink, in: Capsule())
+                                    } else {
+                                        Image(systemName: "checkmark.circle")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .foregroundStyle(isSelected ? .white : .primary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .liquidGlassCapsule(isActive: isSelected, tint: newCount > 0 ? .pink : .cyan)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button {
+                                    Task { await followedVM.checkSingleSubscription(sub) }
+                                } label: {
+                                    Label("Check \"\(sub.query)\" for New Uploads", systemImage: "arrow.clockwise")
+                                }
+
+                                if newCount > 0 {
+                                    Button {
+                                        followedVM.markAsSeen(subscriptionId: sub.id)
+                                    } label: {
+                                        Label("Mark \"\(sub.query)\" as Seen", systemImage: "checkmark.circle")
+                                    }
+                                }
+
+                                Button {
+                                    followedVM.rewindBaselineToShowRecentAsNew(for: sub.id, count: 5)
+                                } label: {
+                                    Label("Show Last 5 Uploads as New", systemImage: "clock.arrow.circlepath")
+                                }
+
+                                Divider()
+
+                                Button {
+                                    browserVM.searchForTag(sub.query)
+                                } label: {
+                                    Label("Open \"\(sub.query)\" in Browse Uploads", systemImage: "magnifyingglass")
+                                }
+
+                                Button {
+                                    massDownloaderVM.tagQuery = sub.query
+                                    browserVM.sidebarSelection = .massDownloader
+                                } label: {
+                                    Label("Send \"\(sub.query)\" to Mass Downloader", systemImage: "arrow.down.to.line")
+                                }
+
+                                Divider()
+
+                                Button(role: .destructive) {
+                                    followedVM.unfollowSubscription(sub)
+                                } label: {
+                                    Label("Unfollow \"\(sub.query)\"", systemImage: "bell.slash")
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            // Row 3: Feed Filter (New Since Last Open vs Recent Upload History) + Status Info
+            HStack(spacing: 10) {
+                HStack(spacing: 5) {
+                    ForEach(FollowedFeedFilter.allCases) { mode in
+                        let isSelected = (followedVM.feedFilter == mode)
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                followedVM.feedFilter = mode
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: mode == .newOnly ? "sparkles" : "clock.arrow.circlepath")
+                                    .font(.caption2)
+                                Text(mode.rawValue)
+                                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                                if mode == .newOnly {
+                                    let badgeCount = followedVM.selectedSubscriptionId.map { followedVM.newCount(for: $0) } ?? followedVM.totalNewPostsCount
+                                    Text("(\(badgeCount))")
+                                        .font(.caption.weight(.bold).monospacedDigit())
+                                }
+                            }
+                            .foregroundStyle(isSelected ? .white : .primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .liquidGlassCapsule(isActive: isSelected, tint: mode == .newOnly ? .pink : .cyan)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Spacer()
+
+                if let status = followedVM.checkingStatusText {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else if let selectedId = followedVM.selectedSubscriptionId,
+                          let sub = settings.followedTags.first(where: { $0.id == selectedId }) {
+                    HStack(spacing: 8) {
+                        if let baseline = sub.baselinePostId {
+                            Text("Baseline Post: #\(baseline)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Button(role: .destructive) {
+                            followedVM.unfollowSubscription(sub)
+                        } label: {
+                            Label("Unfollow", systemImage: "bell.slash")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .buttonStyle(LiquidGlassButtonStyle(tint: .red))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .liquidGlassPanel(cornerRadius: 16, tint: .pink, tintOpacity: 0.04)
+    }
+
+    // MARK: - Main Feed Content
+
+    private var mainFeedContent: some View {
+        Group {
+            if settings.followedTags.isEmpty {
+                ContentUnavailableView {
+                    Label("No Followed Tags Yet", systemImage: "bell.badge")
+                } description: {
+                    Text("Follow your favorite artists, characters, or tag combinations above (or from any tag menu in the inspector) to automatically see new uploads since the last time you opened the app.")
+                }
+                .padding(28)
+                .liquidGlassPanel(cornerRadius: 20)
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if followedVM.isChecking && followedVM.displayedPosts.isEmpty {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text(followedVM.checkingStatusText ?? "Checking followed tags for new uploads…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(28)
+                .liquidGlassPanel(cornerRadius: 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if followedVM.displayedPosts.isEmpty {
+                if followedVM.feedFilter == .newOnly {
+                    ContentUnavailableView {
+                        Label("All Caught Up!", systemImage: "checkmark.seal.fill")
+                    } description: {
+                        if let selectedId = followedVM.selectedSubscriptionId,
+                           let sub = settings.followedTags.first(where: { $0.id == selectedId }) {
+                            Text("No new posts have been uploaded for \"\(sub.query)\" since the last time you opened the app.")
+                        } else {
+                            Text("No new posts have been uploaded across your \(settings.followedTags.count) followed tag\(settings.followedTags.count == 1 ? "" : "s") since the last time you opened the app.")
+                        }
+                    } actions: {
+                        HStack(spacing: 10) {
+                            Button {
+                                withAnimation(.snappy) {
+                                    followedVM.feedFilter = .allRecent
+                                }
+                            } label: {
+                                Label("View Recent Upload History", systemImage: "clock.arrow.circlepath")
+                                    .foregroundStyle(.white)
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
+
+                            if let selectedId = followedVM.selectedSubscriptionId {
+                                Button {
+                                    followedVM.rewindBaselineToShowRecentAsNew(for: selectedId, count: 5)
+                                } label: {
+                                    Label("Show Last 5 Uploads as New", systemImage: "sparkles")
+                                }
+                                .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
+                            }
+                        }
+                    }
+                    .padding(28)
+                    .liquidGlassPanel(cornerRadius: 20)
+                    .padding(32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView(
+                        "No Uploads Found",
+                        systemImage: "magnifyingglass",
+                        description: Text("No posts matched this followed tag query.")
+                    )
+                    .padding(28)
+                    .liquidGlassPanel(cornerRadius: 20)
+                    .padding(32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                ScrollView {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
+                        spacing: 16
+                    ) {
+                        ForEach(followedVM.displayedPosts) { post in
+                            let isNewPost = followedVM.isPostNew(post.id)
+                            let matchedTags = followedVM.matchedFollowedTags(for: post)
+                            VStack(alignment: .leading, spacing: 4) {
+                                PostThumbnailCard(
+                                    post: post,
+                                    isSelected: browserVM.selectedPost?.id == post.id,
+                                    isFavoriting: browserVM.favoritingPostIds.contains(post.id),
+                                    onSelect: {
+                                        browserVM.selectedPost = post
+                                        if !showInspector {
+                                            showInspector = true
+                                        }
+                                    },
+                                    onToggleFavorite: {
+                                        browserVM.toggleFavorite(for: post)
+                                    },
+                                    onQuickDownload: {
+                                        browserVM.downloadPost(post, promptForLocation: false)
+                                    },
+                                    onSaveAs: {
+                                        browserVM.downloadPost(post, promptForLocation: true)
+                                    }
+                                )
+                                .overlay(alignment: .topLeading) {
+                                    if isNewPost {
+                                        Text("NEW")
+                                            .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.pink, in: Capsule())
+                                            .padding(6)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
+
+                                if !matchedTags.isEmpty {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: isNewPost ? "sparkles" : "tag.fill")
+                                            .font(.system(size: 9))
+                                            .foregroundStyle(isNewPost ? .pink : .secondary)
+                                        Text(matchedTags.joined(separator: ", "))
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(isNewPost ? .primary : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 4)
+                                }
+                            }
+                        }
+                    }
+                    .padding(24)
+                }
+            }
+        }
+    }
+
+    // MARK: - Tag Autocomplete Dropdown
+
+    private var autocompleteOverlay: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(followedVM.autocompleteSuggestions) { suggestion in
+                Button {
+                    followedVM.applyAutocompleteTag(suggestion)
+                } label: {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(suggestion.categoryColor)
+                            .frame(width: 7, height: 7)
+                        Text(suggestion.name)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.primary)
+                        if let antecedent = suggestion.antecedentName {
+                            Text("← \(antecedent)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("\(suggestion.postCount)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Divider().opacity(0.3)
+            }
+        }
+        .frame(width: 350)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .liquidGlassPanel(cornerRadius: 12, tint: .pink, tintOpacity: 0.05, shadowRadius: 18)
+    }
+}

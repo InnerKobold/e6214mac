@@ -114,6 +114,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var followedTags: [FollowedTagSubscription] {
+        didSet {
+            saveFollowedTagsToDefaults()
+        }
+    }
+
     var hasCredentials: Bool {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -241,6 +247,12 @@ final class AppSettings: ObservableObject {
             "order:favcount rating:s",
             "animated"
         ]
+        if let data = defaults.data(forKey: "e621_followed_tag_subscriptions"),
+           let decoded = try? JSONDecoder().decode([FollowedTagSubscription].self, from: data) {
+            self.followedTags = decoded
+        } else {
+            self.followedTags = []
+        }
         self.apiKey = ""
         self.apiKey = loadAPIKeyFromKeychain()
     }
@@ -257,6 +269,85 @@ final class AppSettings: ObservableObject {
 
     func isSavedSearch(_ query: String) -> Bool {
         savedSearches.contains(query.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    // MARK: - Followed Tag Subscriptions
+
+    private func normalizeTagQuery(_ query: String) -> String {
+        query
+            .split(separator: " ", omittingEmptySubsequences: true)
+            .map(String.init)
+            .joined(separator: " ")
+    }
+
+    func isFollowingTag(_ query: String) -> Bool {
+        let normalized = normalizeTagQuery(query).lowercased()
+        guard !normalized.isEmpty else { return false }
+        return followedTags.contains { normalizeTagQuery($0.query).lowercased() == normalized }
+    }
+
+    @discardableResult
+    func followTag(_ query: String) -> FollowedTagSubscription? {
+        let normalized = normalizeTagQuery(query)
+        guard !normalized.isEmpty else { return nil }
+        if let existing = followedTags.first(where: { normalizeTagQuery($0.query).lowercased() == normalized.lowercased() }) {
+            return existing
+        }
+        let sub = FollowedTagSubscription(query: normalized)
+        followedTags.insert(sub, at: 0)
+        return sub
+    }
+
+    func unfollowTag(_ query: String) {
+        let normalized = normalizeTagQuery(query).lowercased()
+        followedTags.removeAll { normalizeTagQuery($0.query).lowercased() == normalized }
+    }
+
+    func toggleFollowTag(_ query: String) {
+        if isFollowingTag(query) {
+            unfollowTag(query)
+        } else {
+            followTag(query)
+        }
+    }
+
+    func removeFollowedSubscription(id: UUID) {
+        followedTags.removeAll { $0.id == id }
+    }
+
+    func updateFollowedSubscription(_ updated: FollowedTagSubscription) {
+        if let idx = followedTags.firstIndex(where: { $0.id == updated.id }) {
+            followedTags[idx] = updated
+        }
+    }
+
+    /// Called once when the app launches so that the highest post ID observed during the previous app launch
+    /// becomes the baseline for detecting new uploads since the app was last opened.
+    func advanceFollowedTagBaselinesForNewLaunch() {
+        var updatedList = followedTags
+        var didChange = false
+        for i in updatedList.indices {
+            if let observed = updatedList[i].latestObservedPostId {
+                let currentBaseline = updatedList[i].baselinePostId ?? 0
+                if observed > currentBaseline {
+                    updatedList[i].baselinePostId = observed
+                    didChange = true
+                }
+            }
+            if let lastCheck = updatedList[i].lastCheckedAt {
+                updatedList[i].previousSessionCheckedAt = lastCheck
+                didChange = true
+            }
+        }
+        if didChange {
+            followedTags = updatedList
+        }
+    }
+
+    private func saveFollowedTagsToDefaults() {
+        if let data = try? JSONEncoder().encode(followedTags) {
+            defaults.set(data, forKey: "e621_followed_tag_subscriptions")
+        }
     }
 
     // MARK: - Keychain Operations
