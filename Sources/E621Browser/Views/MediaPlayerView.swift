@@ -191,8 +191,9 @@ private final class NativeHUDButtonView: NSView {
     private let iconView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private var trackingArea: NSTrackingArea?
-    private var isHovered = false
+    private(set) var isHovered = false
     var onPress: (() -> Void)?
+    var onHoverChanged: ((Bool) -> Void)?
 
     init(title: String, symbolName: String) {
         super.init(frame: .zero)
@@ -246,12 +247,14 @@ private final class NativeHUDButtonView: NSView {
         isHovered = true
         alphaValue = 1.0
         NSCursor.pointingHand.push()
+        onHoverChanged?(true)
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
         alphaValue = 0.94
         NSCursor.pop()
+        onHoverChanged?(false)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -311,6 +314,8 @@ final class VideoPlayerHostView: NSView {
     private var fullscreenWindow: FullscreenKeyWindow?
     private weak var previousMainWindow: NSWindow?
     private var keyEventMonitor: Any?
+    private var mouseActivityMonitor: Any?
+    private var idleHideWorkItem: DispatchWorkItem?
     private(set) var isFullscreen: Bool = false
     private(set) var isMuted: Bool = true
     var isVideoMode: Bool = true {
@@ -335,10 +340,18 @@ final class VideoPlayerHostView: NSView {
         addSubview(webView)
 
         muteButton.onPress = { [weak self] in
+            self?.registerUserActivity()
             self?.toggleMuteFromNativeHUD()
         }
         fullscreenButton.onPress = { [weak self] in
+            self?.registerUserActivity()
             self?.toggleFullscreen()
+        }
+        muteButton.onHoverChanged = { [weak self] _ in
+            self?.registerUserActivity()
+        }
+        fullscreenButton.onHoverChanged = { [weak self] _ in
+            self?.registerUserActivity()
         }
 
         addSubview(muteButton)
@@ -347,6 +360,17 @@ final class VideoPlayerHostView: NSView {
         updateMuteButtonAppearance()
         updateFullscreenButtonAppearance()
         updateHUDVisibility()
+        installMouseActivityMonitor()
+    }
+
+    deinit {
+        idleHideWorkItem?.cancel()
+        if let monitor = mouseActivityMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        if let monitor = keyEventMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
     }
 
     @available(*, unavailable)
@@ -401,6 +425,67 @@ final class VideoPlayerHostView: NSView {
     private func updateHUDVisibility() {
         muteButton.isHidden = !isVideoMode
         fullscreenButton.isHidden = !isVideoMode
+    }
+
+    private func installMouseActivityMonitor() {
+        guard mouseActivityMonitor == nil else { return }
+        mouseActivityMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown, .rightMouseDown, .scrollWheel]
+        ) { [weak self] event in
+            guard let self, self.isVideoMode else { return event }
+            if self.isFullscreen {
+                self.registerUserActivity()
+            } else if let win = self.window, event.window === win {
+                let pt = self.convert(event.locationInWindow, from: nil)
+                if self.bounds.contains(pt) {
+                    self.registerUserActivity()
+                }
+            }
+            return event
+        }
+    }
+
+    func registerUserActivity() {
+        guard isVideoMode else { return }
+        idleHideWorkItem?.cancel()
+
+        if muteButton.alphaValue < 0.9 || fullscreenButton.alphaValue < 0.9 {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.15
+                muteButton.animator().alphaValue = muteButton.isHovered ? 1.0 : 0.94
+                fullscreenButton.animator().alphaValue = fullscreenButton.isHovered ? 1.0 : 0.94
+            }
+        }
+        webView.evaluateJavaScript("window.__setControlsVisible && window.__setControlsVisible(true);", completionHandler: nil)
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isVideoMode else { return }
+            if self.muteButton.isHovered || self.fullscreenButton.isHovered {
+                self.registerUserActivity()
+                return
+            }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.32
+                self.muteButton.animator().alphaValue = 0.0
+                self.fullscreenButton.animator().alphaValue = 0.0
+            }
+            self.webView.evaluateJavaScript("window.__setControlsVisible && window.__setControlsVisible(false);", completionHandler: nil)
+        }
+        idleHideWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+    }
+
+    func cleanupMonitors() {
+        idleHideWorkItem?.cancel()
+        idleHideWorkItem = nil
+        if let monitor = mouseActivityMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseActivityMonitor = nil
+        }
+        if let monitor = keyEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyEventMonitor = nil
+        }
     }
 
     func setMutedState(_ muted: Bool, syncToWebView: Bool) {
@@ -531,6 +616,7 @@ final class VideoPlayerHostView: NSView {
         }
 
         webView.evaluateJavaScript("document.body.classList.add('is-fullscreen');", completionHandler: nil)
+        registerUserActivity()
     }
 
     func exitFullscreen() {
@@ -568,6 +654,7 @@ final class VideoPlayerHostView: NSView {
         }
 
         webView.evaluateJavaScript("document.body.classList.remove('is-fullscreen');", completionHandler: nil)
+        registerUserActivity()
     }
 }
 
@@ -616,6 +703,7 @@ struct WebMediaContainerView: NSViewRepresentable {
 
     static func dismantleNSView(_ hostView: VideoPlayerHostView, coordinator: Coordinator) {
         hostView.exitFullscreen()
+        hostView.cleanupMonitors()
         let webView = hostView.webView
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "videoPlayer")
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(v => { v.pause(); v.src = ''; });", completionHandler: nil)
@@ -643,6 +731,20 @@ struct WebMediaContainerView: NSViewRepresentable {
                 video.defaultMuted = shouldMuteInitially;
                 video.muted = shouldMuteInitially;
 
+                window.__setControlsVisible = function(visible) {
+                    if (!visible && !video.paused) {
+                        video.controls = false;
+                        document.body.style.cursor = 'none';
+                        video.style.cursor = 'none';
+                    } else {
+                        if (!video.controls) {
+                            video.controls = true;
+                        }
+                        document.body.style.cursor = 'default';
+                        video.style.cursor = 'default';
+                    }
+                };
+
                 function notifyMuteState() {
                     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
                         window.webkit.messageHandlers.videoPlayer.postMessage({
@@ -651,6 +753,30 @@ struct WebMediaContainerView: NSViewRepresentable {
                         });
                     }
                 }
+
+                window.addEventListener('mousemove', function() {
+                    window.__setControlsVisible(true);
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
+                        window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'userActivity' });
+                    }
+                });
+
+                window.addEventListener('mousedown', function() {
+                    window.__setControlsVisible(true);
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
+                        window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'userActivity' });
+                    }
+                });
+
+                video.addEventListener('pause', function() {
+                    window.__setControlsVisible(true);
+                });
+
+                video.addEventListener('play', function() {
+                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
+                        window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'userActivity' });
+                    }
+                });
 
                 video.addEventListener('dblclick', function(e) {
                     e.preventDefault();
@@ -754,6 +880,8 @@ struct WebMediaContainerView: NSViewRepresentable {
                     hostView.toggleFullscreen()
                 } else if action == "exitFullscreen" {
                     hostView.exitFullscreen()
+                } else if action == "userActivity" {
+                    hostView.registerUserActivity()
                 } else if action == "muteChanged", let muted = body["muted"] as? Bool {
                     hostView.setMutedState(muted, syncToWebView: false)
                 }
