@@ -252,9 +252,18 @@ private final class NativeHUDButtonView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        alphaValue = 0.94
+        if !isHidden && alphaValue > 0.1 {
+            alphaValue = 0.94
+        }
         NSCursor.pop()
         onHoverChanged?(false)
+    }
+
+    func resetHoverState() {
+        if isHovered {
+            isHovered = false
+            NSCursor.pop()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -316,6 +325,7 @@ final class VideoPlayerHostView: NSView {
     private var keyEventMonitor: Any?
     private var mouseActivityMonitor: Any?
     private var idleHideWorkItem: DispatchWorkItem?
+    private var lastMouseScreenLocation: NSPoint = NSEvent.mouseLocation
     private(set) var isFullscreen: Bool = false
     private(set) var isMuted: Bool = true
     var isVideoMode: Bool = true {
@@ -429,10 +439,21 @@ final class VideoPlayerHostView: NSView {
 
     private func installMouseActivityMonitor() {
         guard mouseActivityMonitor == nil else { return }
+        lastMouseScreenLocation = NSEvent.mouseLocation
         mouseActivityMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown, .rightMouseDown, .scrollWheel]
         ) { [weak self] event in
             guard let self, self.isVideoMode else { return event }
+
+            if event.type == .mouseMoved {
+                let currentLoc = NSEvent.mouseLocation
+                let dist = hypot(currentLoc.x - self.lastMouseScreenLocation.x, currentLoc.y - self.lastMouseScreenLocation.y)
+                guard dist >= 1.5 else { return event }
+                self.lastMouseScreenLocation = currentLoc
+            } else {
+                self.lastMouseScreenLocation = NSEvent.mouseLocation
+            }
+
             if self.isFullscreen {
                 self.registerUserActivity()
             } else if let win = self.window, event.window === win {
@@ -449,30 +470,25 @@ final class VideoPlayerHostView: NSView {
         guard isVideoMode else { return }
         idleHideWorkItem?.cancel()
 
-        if muteButton.alphaValue < 0.9 || fullscreenButton.alphaValue < 0.9 {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.15
-                muteButton.animator().alphaValue = muteButton.isHovered ? 1.0 : 0.94
-                fullscreenButton.animator().alphaValue = fullscreenButton.isHovered ? 1.0 : 0.94
-            }
-        }
+        muteButton.isHidden = false
+        fullscreenButton.isHidden = false
+        muteButton.alphaValue = muteButton.isHovered ? 1.0 : 0.94
+        fullscreenButton.alphaValue = fullscreenButton.isHovered ? 1.0 : 0.94
+
         webView.evaluateJavaScript("window.__setControlsVisible && window.__setControlsVisible(true);", completionHandler: nil)
 
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isVideoMode else { return }
-            if self.muteButton.isHovered || self.fullscreenButton.isHovered {
-                self.registerUserActivity()
-                return
-            }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.32
-                self.muteButton.animator().alphaValue = 0.0
-                self.fullscreenButton.animator().alphaValue = 0.0
-            }
+            self.muteButton.resetHoverState()
+            self.fullscreenButton.resetHoverState()
+            self.muteButton.alphaValue = 0.0
+            self.fullscreenButton.alphaValue = 0.0
+            self.muteButton.isHidden = true
+            self.fullscreenButton.isHidden = true
             self.webView.evaluateJavaScript("window.__setControlsVisible && window.__setControlsVisible(false);", completionHandler: nil)
         }
         idleHideWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
     }
 
     func cleanupMonitors() {
@@ -565,6 +581,8 @@ final class VideoPlayerHostView: NSView {
 
         isFullscreen = true
         previousMainWindow = sourceWindow
+        muteButton.resetHoverState()
+        fullscreenButton.resetHoverState()
         updateFullscreenButtonAppearance()
 
         let screenFrame = screen.frame
@@ -622,6 +640,8 @@ final class VideoPlayerHostView: NSView {
     func exitFullscreen() {
         guard isFullscreen else { return }
         isFullscreen = false
+        muteButton.resetHoverState()
+        fullscreenButton.resetHoverState()
         updateFullscreenButtonAppearance()
 
         if let monitor = keyEventMonitor {
@@ -754,7 +774,15 @@ struct WebMediaContainerView: NSViewRepresentable {
                     }
                 }
 
-                window.addEventListener('mousemove', function() {
+                let lastMouseX = -1;
+                let lastMouseY = -1;
+
+                window.addEventListener('mousemove', function(e) {
+                    if (lastMouseX >= 0 && Math.abs(e.screenX - lastMouseX) < 2 && Math.abs(e.screenY - lastMouseY) < 2) {
+                        return;
+                    }
+                    lastMouseX = e.screenX;
+                    lastMouseY = e.screenY;
                     window.__setControlsVisible(true);
                     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.videoPlayer) {
                         window.webkit.messageHandlers.videoPlayer.postMessage({ action: 'userActivity' });
