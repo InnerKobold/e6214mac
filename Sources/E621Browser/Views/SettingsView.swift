@@ -117,7 +117,9 @@ struct SettingsView: View {
                 Toggle("Default to Sample Resolution in Viewer (Faster loading)", isOn: $settings.useSampleForViewing)
             }
 
-            Section("Thumbnail Media Playback") {
+            Section("Video & Media Playback") {
+                Toggle("Mute videos by default when viewing a post", isOn: $settings.muteVideosByDefault)
+
                 Toggle("Play videos (.webm / .mp4) in thumbnail on hover", isOn: $settings.playVideoOnThumbnailHover)
 
                 if settings.playVideoOnThumbnailHover {

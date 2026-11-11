@@ -48,6 +48,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var muteVideosByDefault: Bool {
+        didSet {
+            defaults.set(muteVideosByDefault, forKey: "e621_mute_videos_by_default")
+        }
+    }
+
     @Published var playVideoOnThumbnailHover: Bool {
         didSet {
             defaults.set(playVideoOnThumbnailHover, forKey: "e621_play_video_on_hover")
@@ -183,6 +189,11 @@ final class AppSettings: ObservableObject {
             self.useSampleForViewing = defaults.bool(forKey: "e621_use_sample")
         } else {
             self.useSampleForViewing = true
+        }
+        if defaults.object(forKey: "e621_mute_videos_by_default") != nil {
+            self.muteVideosByDefault = defaults.bool(forKey: "e621_mute_videos_by_default")
+        } else {
+            self.muteVideosByDefault = true
         }
         if defaults.object(forKey: "e621_play_video_on_hover") != nil {
             self.playVideoOnThumbnailHover = defaults.bool(forKey: "e621_play_video_on_hover")

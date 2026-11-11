@@ -158,34 +158,173 @@ struct ThumbnailVideoHoverView: NSViewRepresentable {
 struct WebMediaContainerView: NSViewRepresentable {
     let mediaURL: URL
     let isVideo: Bool
+    var mutedByDefault: Bool = AppSettings.shared.muteVideosByDefault
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.preferences.isElementFullscreenEnabled = true
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = AppSettings.shared.userAgent
         webView.setValue(false, forKey: "drawsBackground")
-        loadHTML(into: webView, url: mediaURL)
+        loadHTML(into: webView, url: mediaURL, muted: mutedByDefault)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         if context.coordinator.currentURL != mediaURL {
             context.coordinator.currentURL = mediaURL
-            loadHTML(into: webView, url: mediaURL)
+            context.coordinator.mutedByDefault = mutedByDefault
+            loadHTML(into: webView, url: mediaURL, muted: mutedByDefault)
+        } else if context.coordinator.mutedByDefault != mutedByDefault {
+            context.coordinator.mutedByDefault = mutedByDefault
+            if isVideo {
+                let js = """
+                (function() {
+                    const v = document.getElementById('post-video');
+                    if (v) {
+                        v.muted = \(mutedByDefault ? "true" : "false");
+                    }
+                })();
+                """
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
         }
     }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(currentURL: mediaURL)
+    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.evaluateJavaScript("document.querySelectorAll('video').forEach(v => { v.pause(); v.src = ''; });", completionHandler: nil)
+        webView.loadHTMLString("", baseURL: nil)
     }
 
-    private func loadHTML(into webView: WKWebView, url: URL) {
+    func makeCoordinator() -> Coordinator {
+        Coordinator(currentURL: mediaURL, mutedByDefault: mutedByDefault)
+    }
+
+    private func loadHTML(into webView: WKWebView, url: URL, muted: Bool) {
         let escapedURL = url.absoluteString
+        let mutedAttr = muted ? "muted" : ""
+        let mutedJSBool = muted ? "true" : "false"
         let elementHTML: String
         if isVideo {
             elementHTML = """
-            <video src="\(escapedURL)" controls autoplay loop playsinline style="max-width: 100%; max-height: 100vh; object-fit: contain; outline: none;"></video>
+            <div id="video-wrapper">
+                <video id="post-video" src="\(escapedURL)" controls autoplay loop playsinline \(mutedAttr)></video>
+                <div class="glass-hud">
+                    <button id="mute-btn" class="hud-btn" type="button" title="Toggle Mute (M)">
+                        <span id="mute-icon"></span>
+                        <span id="mute-label"></span>
+                    </button>
+                    <button id="fs-btn" class="hud-btn" type="button" title="Toggle Fullscreen (Double-click video)">
+                        <span id="fs-icon"></span>
+                        <span id="fs-label">Fullscreen</span>
+                    </button>
+                </div>
+            </div>
+            <script>
+            (function() {
+                const video = document.getElementById('post-video');
+                const muteBtn = document.getElementById('mute-btn');
+                const muteIcon = document.getElementById('mute-icon');
+                const muteLabel = document.getElementById('mute-label');
+                const fsBtn = document.getElementById('fs-btn');
+                const fsIcon = document.getElementById('fs-icon');
+                const fsLabel = document.getElementById('fs-label');
+                const wrapper = document.getElementById('video-wrapper');
+
+                const shouldMuteInitially = \(mutedJSBool);
+                video.defaultMuted = shouldMuteInitially;
+                video.muted = shouldMuteInitially;
+
+                const speakerMutedSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
+                const speakerUnmutedSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+                const enterFsSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
+                const exitFsSVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
+
+                function updateMuteUI() {
+                    if (video.muted || video.volume === 0) {
+                        muteIcon.innerHTML = speakerMutedSVG;
+                        muteLabel.textContent = 'Muted';
+                        muteBtn.classList.add('is-muted');
+                    } else {
+                        muteIcon.innerHTML = speakerUnmutedSVG;
+                        muteLabel.textContent = 'Audio On';
+                        muteBtn.classList.remove('is-muted');
+                    }
+                }
+
+                function isFullscreenActive() {
+                    return !!(document.fullscreenElement || document.webkitFullscreenElement || video.webkitDisplayingFullscreen);
+                }
+
+                function updateFullscreenUI() {
+                    if (isFullscreenActive()) {
+                        fsIcon.innerHTML = exitFsSVG;
+                        fsLabel.textContent = 'Exit Fullscreen';
+                        fsBtn.classList.add('is-active');
+                    } else {
+                        fsIcon.innerHTML = enterFsSVG;
+                        fsLabel.textContent = 'Fullscreen';
+                        fsBtn.classList.remove('is-active');
+                    }
+                }
+
+                function toggleFullscreen() {
+                    if (isFullscreenActive()) {
+                        if (document.exitFullscreen) {
+                            document.exitFullscreen();
+                        } else if (document.webkitExitFullscreen) {
+                            document.webkitExitFullscreen();
+                        } else if (video.webkitExitFullscreen) {
+                            video.webkitExitFullscreen();
+                        }
+                    } else {
+                        if (wrapper.requestFullscreen) {
+                            wrapper.requestFullscreen().catch(() => {
+                                if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+                            });
+                        } else if (wrapper.webkitRequestFullscreen) {
+                            wrapper.webkitRequestFullscreen();
+                        } else if (video.webkitEnterFullscreen) {
+                            video.webkitEnterFullscreen();
+                        }
+                    }
+                }
+
+                muteBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    video.muted = !video.muted;
+                    if (!video.muted && video.volume === 0) {
+                        video.volume = 1.0;
+                    }
+                    updateMuteUI();
+                });
+
+                fsBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    toggleFullscreen();
+                });
+
+                video.addEventListener('dblclick', function(e) {
+                    e.preventDefault();
+                    toggleFullscreen();
+                });
+
+                video.addEventListener('volumechange', updateMuteUI);
+                video.addEventListener('loadedmetadata', function() {
+                    video.muted = shouldMuteInitially;
+                    updateMuteUI();
+                });
+
+                document.addEventListener('fullscreenchange', updateFullscreenUI);
+                document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+                video.addEventListener('webkitbeginfullscreen', updateFullscreenUI);
+                video.addEventListener('webkitendfullscreen', updateFullscreenUI);
+
+                updateMuteUI();
+                updateFullscreenUI();
+            })();
+            </script>
             """
         } else {
             elementHTML = """
@@ -209,6 +348,84 @@ struct WebMediaContainerView: NSViewRepresentable {
                 align-items: center;
                 justify-content: center;
                 overflow: hidden;
+                font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            #video-wrapper {
+                position: relative;
+                width: 100%;
+                height: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: transparent;
+            }
+            #video-wrapper:fullscreen,
+            #video-wrapper:-webkit-full-screen {
+                width: 100vw;
+                height: 100vh;
+                background: #050811;
+            }
+            video {
+                width: 100%;
+                height: 100%;
+                max-width: 100%;
+                max-height: 100%;
+                object-fit: contain;
+                outline: none;
+            }
+            .glass-hud {
+                position: absolute;
+                top: 12px;
+                right: 12px;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                z-index: 20;
+                opacity: 0.92;
+                transition: opacity 0.2s ease;
+            }
+            .glass-hud:hover {
+                opacity: 1.0;
+            }
+            .hud-btn {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 6px 12px;
+                border-radius: 999px;
+                border: 1px solid rgba(255, 255, 255, 0.28);
+                background: linear-gradient(135deg, rgba(20, 30, 48, 0.82), rgba(10, 16, 28, 0.88));
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+                color: #ffffff;
+                font-size: 11.5px;
+                font-weight: 600;
+                letter-spacing: 0.1px;
+                cursor: pointer;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+                transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+            }
+            .hud-btn:hover {
+                transform: scale(1.03);
+                border-color: rgba(100, 210, 255, 0.65);
+                background: linear-gradient(135deg, rgba(30, 46, 72, 0.90), rgba(16, 26, 44, 0.92));
+            }
+            .hud-btn:active {
+                transform: scale(0.97);
+            }
+            .hud-btn.is-muted {
+                border-color: rgba(255, 115, 135, 0.55);
+                color: #ffd6dd;
+            }
+            .hud-btn.is-active {
+                border-color: rgba(100, 210, 255, 0.75);
+                background: linear-gradient(135deg, rgba(0, 160, 215, 0.55), rgba(20, 40, 70, 0.88));
+            }
+            .hud-btn span {
+                display: inline-flex;
+                align-items: center;
             }
         </style>
         </head>
@@ -222,8 +439,10 @@ struct WebMediaContainerView: NSViewRepresentable {
 
     final class Coordinator {
         var currentURL: URL
-        init(currentURL: URL) {
+        var mutedByDefault: Bool
+        init(currentURL: URL, mutedByDefault: Bool) {
             self.currentURL = currentURL
+            self.mutedByDefault = mutedByDefault
         }
     }
 }
@@ -231,6 +450,7 @@ struct WebMediaContainerView: NSViewRepresentable {
 struct PostMediaViewer: View {
     let post: E621Post
     @Binding var useOriginalResolution: Bool
+    @ObservedObject private var settings = AppSettings.shared
     @ViewState private var zoomScale: CGFloat = 1.0
 
     var activeImageURL: URL? {
@@ -246,15 +466,23 @@ struct PostMediaViewer: View {
 
             if post.isVideo {
                 if let videoURL = (useOriginalResolution ? post.resolvedFileURL : (post.mp4VideoURL ?? post.resolvedFileURL)) {
-                    WebMediaContainerView(mediaURL: videoURL, isVideo: true)
-                        .id(videoURL)
+                    WebMediaContainerView(
+                        mediaURL: videoURL,
+                        isVideo: true,
+                        mutedByDefault: settings.muteVideosByDefault
+                    )
+                    .id(videoURL)
                 } else {
                     ContentUnavailableView("Video Unavailable", systemImage: "video.slash")
                 }
             } else if post.isAnimatedGif {
                 if let gifURL = post.resolvedFileURL {
-                    WebMediaContainerView(mediaURL: gifURL, isVideo: false)
-                        .id(gifURL)
+                    WebMediaContainerView(
+                        mediaURL: gifURL,
+                        isVideo: false,
+                        mutedByDefault: settings.muteVideosByDefault
+                    )
+                    .id(gifURL)
                 } else {
                     ContentUnavailableView("GIF Unavailable", systemImage: "photo.badge.exclamationmark")
                 }
