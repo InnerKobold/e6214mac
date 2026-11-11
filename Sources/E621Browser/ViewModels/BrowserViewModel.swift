@@ -25,6 +25,7 @@ final class BrowserViewModel: ObservableObject {
     @Published var searchText: String = ""
     @Published var ratingFilter: PostRatingFilter = .all
     @Published var sortOrder: PostSortOrder = AppSettings.shared.defaultSortOrder
+    @Published var layoutMode: BrowseLayoutMode = .grid
     @Published var currentPage: Int = 1
     @Published var thumbnailSize: Double = 185
 
@@ -224,6 +225,11 @@ final class BrowserViewModel: ObservableObject {
         guard !isLoading && currentPage > 1 else { return }
         currentPage -= 1
         Task { await loadPosts(resetPage: false) }
+    }
+
+    var selectedPostIndex: Int? {
+        guard let current = selectedPost else { return nil }
+        return posts.firstIndex(where: { $0.id == current.id })
     }
 
     func selectNextPost() {

@@ -50,61 +50,71 @@ struct FlowLayout: Layout {
 struct PostDetailInspectorView: View {
     let post: E621Post
     @ObservedObject var viewModel: BrowserViewModel
+    var showMediaPreview: Bool = true
     @ViewState private var useOriginalResolution: Bool = !AppSettings.shared.useSampleForViewing
 
     var body: some View {
-        VSplitView {
-            // Top Pane: Interactive Media Viewer
-            PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
-                .frame(minHeight: 280, idealHeight: 440)
+        Group {
+            if showMediaPreview {
+                VSplitView {
+                    // Top Pane: Interactive Media Viewer
+                    PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
+                        .frame(minHeight: 280, idealHeight: 440)
 
-            // Bottom Pane: Liquid Glass Cards for Actions, Metadata, Categorized Tags, Description
-            ZStack {
-                LiquidGlassCanvasBackground()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        actionToolbar
-                            .padding(12)
-                            .liquidGlassPanel(cornerRadius: 14, tint: .cyan, tintOpacity: 0.04)
-
-                        metadataGrid
-
-                        if post.relationships.parentId != nil || !post.relationships.children.isEmpty || !post.pools.isEmpty {
-                            relationshipsAndPoolsSection
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .liquidGlassPanel(cornerRadius: 14, tint: .purple, tintOpacity: 0.05)
-                        }
-
-                        categorizedTagsSection
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .liquidGlassPanel(cornerRadius: 14)
-
-                        if !post.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            descriptionSection
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .liquidGlassPanel(cornerRadius: 14)
-                        }
-
-                        if !post.sources.isEmpty {
-                            sourcesSection
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .liquidGlassPanel(cornerRadius: 14)
-                        }
-                    }
-                    .padding(14)
+                    inspectorMetadataPane
+                        .frame(minHeight: 220)
                 }
+            } else {
+                inspectorMetadataPane
             }
-            .frame(minHeight: 220)
         }
         .task(id: post.id) {
             useOriginalResolution = !AppSettings.shared.useSampleForViewing
             for poolId in post.pools {
                 await viewModel.fetchPoolIfNeeded(poolId: poolId)
+            }
+        }
+    }
+
+    private var inspectorMetadataPane: some View {
+        ZStack {
+            LiquidGlassCanvasBackground()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    actionToolbar
+                        .padding(12)
+                        .liquidGlassPanel(cornerRadius: 14, tint: .cyan, tintOpacity: 0.04)
+
+                    metadataGrid
+
+                    if post.relationships.parentId != nil || !post.relationships.children.isEmpty || !post.pools.isEmpty {
+                        relationshipsAndPoolsSection
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .liquidGlassPanel(cornerRadius: 14, tint: .purple, tintOpacity: 0.05)
+                    }
+
+                    categorizedTagsSection
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .liquidGlassPanel(cornerRadius: 14)
+
+                    if !post.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        descriptionSection
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .liquidGlassPanel(cornerRadius: 14)
+                    }
+
+                    if !post.sources.isEmpty {
+                        sourcesSection
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .liquidGlassPanel(cornerRadius: 14)
+                    }
+                }
+                .padding(14)
             }
         }
     }

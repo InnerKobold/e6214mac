@@ -33,8 +33,13 @@ struct MainBrowserView: View {
 
                 if showInspector {
                     if let selected = viewModel.selectedPost {
-                        PostDetailInspectorView(post: selected, viewModel: viewModel)
-                            .frame(minWidth: 340, idealWidth: 430, maxWidth: 640)
+                        let isGalleryActiveOnFeed = (viewModel.layoutMode == .gallery && viewModel.sidebarSelection != .pools && viewModel.sidebarSelection != .massDownloader)
+                        PostDetailInspectorView(
+                            post: selected,
+                            viewModel: viewModel,
+                            showMediaPreview: !isGalleryActiveOnFeed
+                        )
+                        .frame(minWidth: 340, idealWidth: 430, maxWidth: 640)
                     } else {
                         ZStack {
                             LiquidGlassCanvasBackground()
@@ -65,14 +70,25 @@ struct MainBrowserView: View {
                 }
                 .help("Switch between e621.net and e926.net")
 
-                HStack(spacing: 4) {
-                    Image(systemName: "square.grid.3x3")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Slider(value: $viewModel.thumbnailSize, in: 130...300)
-                        .frame(width: 85)
+                Picker("View Mode", selection: $viewModel.layoutMode) {
+                    ForEach(BrowseLayoutMode.allCases) { mode in
+                        Label(mode.rawValue, systemImage: mode.iconName).tag(mode)
+                    }
                 }
-                .help("Adjust thumbnail grid size")
+                .pickerStyle(.segmented)
+                .frame(width: 135)
+                .help("Switch between Grid View and Gallery View")
+
+                if viewModel.layoutMode == .grid {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.grid.3x3")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Slider(value: $viewModel.thumbnailSize, in: 130...300)
+                            .frame(width: 85)
+                    }
+                    .help("Adjust thumbnail grid size")
+                }
 
                 Button {
                     Task { await viewModel.loadPosts(resetPage: false) }
@@ -354,6 +370,25 @@ struct MainBrowserView: View {
 
                 Spacer()
 
+                HStack(spacing: 4) {
+                    ForEach(BrowseLayoutMode.allCases) { mode in
+                        let isSelected = viewModel.layoutMode == mode
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                viewModel.layoutMode = mode
+                            }
+                        } label: {
+                            Label(mode.rawValue, systemImage: mode.iconName)
+                                .font(.caption.weight(isSelected ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? .white : .primary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .liquidGlassCapsule(isActive: isSelected, tint: .cyan)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
                 Picker("Sort", selection: $viewModel.sortOrder) {
                     ForEach(PostSortOrder.allCases) { order in
                         Text(order.rawValue).tag(order)
@@ -452,6 +487,8 @@ struct MainBrowserView: View {
                 .padding(24)
                 .liquidGlassPanel(cornerRadius: 20)
                 .padding(32)
+            } else if viewModel.layoutMode == .gallery {
+                PostGalleryView(viewModel: viewModel, showInspector: $showInspector)
             } else {
                 ScrollView {
                     if let error = viewModel.errorMessage {

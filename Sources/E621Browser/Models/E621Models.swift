@@ -610,7 +610,21 @@ struct AutocompleteTag: Codable, Identifiable, Hashable {
     }
 }
 
-// MARK: - Pool Models & Filters
+// MARK: - Browse Layout Mode & Pool Models
+
+enum BrowseLayoutMode: String, CaseIterable, Identifiable, Codable {
+    case grid = "Grid"
+    case gallery = "Gallery"
+
+    var id: String { rawValue }
+
+    var iconName: String {
+        switch self {
+        case .grid: return "square.grid.2x2.fill"
+        case .gallery: return "photo.on.rectangle.angled"
+        }
+    }
+}
 
 enum PoolSortOrder: String, CaseIterable, Identifiable {
     case updatedAt = "updated_at"
