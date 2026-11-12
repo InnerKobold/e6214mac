@@ -186,6 +186,124 @@ private final class FullscreenKeyWindow: NSWindow {
     }
 }
 
+/// Transparent click-catcher view that accepts the very first mouse click in both normal and borderless fullscreen windows.
+private final class FirstMouseClickCatcherView: NSView {
+    var onClick: (() -> Void)?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
+    }
+}
+
+@MainActor
+final class FullscreenStaticImageWindowManager {
+    static let shared = FullscreenStaticImageWindowManager()
+
+    private var fullscreenWindow: FullscreenKeyWindow?
+    private weak var previousMainWindow: NSWindow?
+    private var keyEventMonitor: Any?
+
+    var isShowingFullscreen: Bool {
+        fullscreenWindow != nil
+    }
+
+    func toggle(url: URL?) {
+        if isShowingFullscreen {
+            dismiss()
+        } else {
+            present(url: url)
+        }
+    }
+
+    func present(url: URL?) {
+        guard let url else { return }
+        if isShowingFullscreen {
+            dismiss()
+        }
+
+        let sourceWindow = NSApp.keyWindow ?? NSApp.mainWindow
+        guard let screen = sourceWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        previousMainWindow = sourceWindow
+
+        let screenFrame = screen.frame
+        let fsWindow = FullscreenKeyWindow(
+            contentRect: screenFrame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        fsWindow.level = .statusBar + 1
+        fsWindow.backgroundColor = .black
+        fsWindow.isOpaque = true
+        fsWindow.hasShadow = false
+        fsWindow.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
+        fsWindow.isReleasedWhenClosed = false
+        fsWindow.onEscapePressed = { [weak self] in
+            self?.dismiss()
+        }
+
+        let containerView = NSView(frame: NSRect(origin: .zero, size: screenFrame.size))
+        containerView.wantsLayer = true
+        containerView.layer?.backgroundColor = NSColor.black.cgColor
+
+        let hostedImage = NSHostingView(
+            rootView: ZStack {
+                Color.black.ignoresSafeArea()
+                RemoteImageView(url: url, contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        )
+        hostedImage.frame = containerView.bounds
+        hostedImage.autoresizingMask = [.width, .height]
+        containerView.addSubview(hostedImage)
+
+        let clickCatcher = FirstMouseClickCatcherView(frame: containerView.bounds)
+        clickCatcher.autoresizingMask = [.width, .height]
+        clickCatcher.onClick = { [weak self] in
+            self?.dismiss()
+        }
+        containerView.addSubview(clickCatcher)
+
+        fsWindow.contentView = containerView
+        fsWindow.setFrame(screenFrame, display: true)
+        fsWindow.makeKeyAndOrderFront(nil)
+        fullscreenWindow = fsWindow
+
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.isShowingFullscreen else { return event }
+            if event.keyCode == 53 { // Escape key
+                self.dismiss()
+                return nil
+            }
+            return event
+        }
+    }
+
+    func dismiss() {
+        if let monitor = keyEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyEventMonitor = nil
+        }
+        if let fsWindow = fullscreenWindow {
+            fsWindow.orderOut(nil)
+            fsWindow.close()
+            fullscreenWindow = nil
+        }
+        if let prev = previousMainWindow {
+            prev.makeKeyAndOrderFront(nil)
+        }
+    }
+}
+
 /// Native AppKit pill button that accepts the very first mouse click without requiring prior window/view focus.
 private final class NativeHUDButtonView: NSView {
     private let iconView = NSImageView()
@@ -336,6 +454,7 @@ final class VideoPlayerHostView: NSView {
 
     private let muteButton = NativeHUDButtonView(title: "Muted", symbolName: "speaker.slash.fill")
     private let fullscreenButton = NativeHUDButtonView(title: "Fullscreen", symbolName: "arrow.up.left.and.arrow.down.right")
+    private let gifClickCatcher = FirstMouseClickCatcherView()
 
     init(webView: WKWebView, initiallyMuted: Bool, isVideo: Bool) {
         self.webView = webView
@@ -348,6 +467,13 @@ final class VideoPlayerHostView: NSView {
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
         addSubview(webView)
+
+        gifClickCatcher.frame = bounds
+        gifClickCatcher.autoresizingMask = [.width, .height]
+        gifClickCatcher.onClick = { [weak self] in
+            self?.toggleFullscreen()
+        }
+        addSubview(gifClickCatcher)
 
         muteButton.onPress = { [weak self] in
             self?.registerUserActivity()
@@ -396,6 +522,7 @@ final class VideoPlayerHostView: NSView {
         super.layout()
         if !isFullscreen && webView.superview === self {
             webView.frame = bounds
+            gifClickCatcher.frame = bounds
             layoutHUDButtons(in: self, isFullscreenLayout: false, screen: nil)
         }
     }
@@ -435,6 +562,7 @@ final class VideoPlayerHostView: NSView {
     private func updateHUDVisibility() {
         muteButton.isHidden = !isVideoMode
         fullscreenButton.isHidden = !isVideoMode
+        gifClickCatcher.isHidden = isVideoMode
     }
 
     private func installMouseActivityMonitor() {
@@ -609,12 +737,16 @@ final class VideoPlayerHostView: NSView {
         fsWindow.contentView = contentView
 
         webView.removeFromSuperview()
+        gifClickCatcher.removeFromSuperview()
         muteButton.removeFromSuperview()
         fullscreenButton.removeFromSuperview()
 
         webView.frame = contentView.bounds
         webView.autoresizingMask = [.width, .height]
+        gifClickCatcher.frame = contentView.bounds
+        gifClickCatcher.autoresizingMask = [.width, .height]
         contentView.addSubview(webView)
+        contentView.addSubview(gifClickCatcher)
         contentView.addSubview(muteButton)
         contentView.addSubview(fullscreenButton)
 
@@ -650,12 +782,16 @@ final class VideoPlayerHostView: NSView {
         }
 
         webView.removeFromSuperview()
+        gifClickCatcher.removeFromSuperview()
         muteButton.removeFromSuperview()
         fullscreenButton.removeFromSuperview()
 
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
+        gifClickCatcher.frame = bounds
+        gifClickCatcher.autoresizingMask = [.width, .height]
         addSubview(webView)
+        addSubview(gifClickCatcher)
         addSubview(muteButton)
         addSubview(fullscreenButton)
 
@@ -981,8 +1117,13 @@ struct PostMediaViewer: View {
                                 width: max(geo.size.width * zoomScale, 100),
                                 height: max(geo.size.height * zoomScale, 100)
                             )
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                FullscreenStaticImageWindowManager.shared.toggle(url: activeImageURL)
+                            }
                     }
                 }
+                .help("Click image to toggle fullscreen")
             }
 
             // Floating overlay controls for static images
