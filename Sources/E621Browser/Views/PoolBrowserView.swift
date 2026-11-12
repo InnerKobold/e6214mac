@@ -4,7 +4,9 @@ import AppKit
 struct PoolCardView: View {
     let pool: E621Pool
     let coverPost: E621Post?
+    let isFollowed: Bool
     let onOpenPool: () -> Void
+    let onToggleFollowPool: () -> Void
     let onMassDownloadPool: () -> Void
     let onSearchPoolInGrid: () -> Void
 
@@ -67,6 +69,22 @@ struct PoolCardView: View {
                         .padding(7)
 
                         Spacer()
+
+                        HStack {
+                            Spacer()
+                            Button {
+                                onToggleFollowPool()
+                            } label: {
+                                Image(systemName: isFollowed ? "bell.badge.fill" : "bell")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(isFollowed ? .pink : .white)
+                                    .padding(6)
+                                    .background(Color.black.opacity(0.68), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(isFollowed ? "Unfollow Pool Updates" : "Follow Pool for New Pages")
+                        }
+                        .padding(7)
                     }
                 }
                 .clipped()
@@ -156,6 +174,15 @@ struct PoolCardView: View {
                 onOpenPool()
             } label: {
                 Label("Open Pool Reader (\(pool.postCount) pages)", systemImage: "book.pages")
+            }
+
+            Button {
+                onToggleFollowPool()
+            } label: {
+                Label(
+                    isFollowed ? "Unfollow Pool Updates" : "Follow Pool for New Pages",
+                    systemImage: isFollowed ? "bell.slash" : "bell.badge"
+                )
             }
 
             Button {
@@ -252,8 +279,12 @@ struct PoolBrowserView: View {
                             PoolCardView(
                                 pool: pool,
                                 coverPost: poolVM.coverPostsByPoolId[pool.id],
+                                isFollowed: AppSettings.shared.isFollowingPool(pool.id),
                                 onOpenPool: {
                                     poolVM.openPool(pool)
+                                },
+                                onToggleFollowPool: {
+                                    browserVM.toggleFollowPool(pool)
                                 },
                                 onMassDownloadPool: {
                                     sendPoolToMassDownloader(pool)
@@ -528,6 +559,20 @@ struct PoolBrowserView: View {
                 }
 
                 Spacer()
+
+                let isFollowingPool = AppSettings.shared.isFollowingPool(pool.id)
+                Button {
+                    browserVM.toggleFollowPool(pool)
+                } label: {
+                    Label(
+                        isFollowingPool ? "Following Pool" : "Follow Pool",
+                        systemImage: isFollowingPool ? "bell.badge.fill" : "bell"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isFollowingPool ? .white : .primary)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .pink, isProminent: isFollowingPool))
+                .help("Follow this pool to see newly added pages on launch")
 
                 Button {
                     sendPoolToMassDownloader(pool)

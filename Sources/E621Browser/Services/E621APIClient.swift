@@ -238,6 +238,23 @@ actor E621APIClient {
         }
     }
 
+    /// Fetches multiple pools by their IDs in a single API call (`GET /pools.json?search[id]=...`)
+    func fetchPoolsByIds(_ ids: [Int]) async throws -> [E621Pool] {
+        guard !ids.isEmpty else { return [] }
+        let idList = ids.map(String.init).joined(separator: ",")
+        let queryItems = [
+            URLQueryItem(name: "search[id]", value: idList),
+            URLQueryItem(name: "limit", value: String(min(max(ids.count, 1), 100)))
+        ]
+        let request = try makeRequest(path: "/pools.json", queryItems: queryItems)
+        let (data, _) = try await performData(for: request)
+        do {
+            return try JSONDecoder().decode([E621Pool].self, from: data)
+        } catch {
+            throw E621APIError.decodingError(error)
+        }
+    }
+
     /// Searches and lists pools (`GET /pools.json`)
     func fetchPools(
         nameQuery: String = "",

@@ -332,6 +332,24 @@ struct PostDetailInspectorView: View {
                                 .buttonStyle(.link)
                                 .font(.caption)
                             }
+
+                            Spacer()
+
+                            let isFollowingPool = AppSettings.shared.isFollowingPool(poolId)
+                            Button {
+                                viewModel.toggleFollowPoolById(poolId)
+                            } label: {
+                                Label(
+                                    isFollowingPool ? "Following" : "Follow Pool",
+                                    systemImage: isFollowingPool ? "bell.badge.fill" : "bell"
+                                )
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(isFollowingPool ? .pink : .purple)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .liquidGlassCapsule(isActive: false, tint: isFollowingPool ? .pink : .purple)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }

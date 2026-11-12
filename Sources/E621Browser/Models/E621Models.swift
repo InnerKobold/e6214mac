@@ -745,3 +745,43 @@ enum FollowedFeedFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 }
+
+struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
+    var id: Int { poolId }
+    let poolId: Int
+    var poolName: String
+    var category: String
+    var addedAt: Date
+    /// Post IDs already present in the pool as of the previous time the app was opened (or when marked seen).
+    /// Any post ID in the pool's current `postIds` not in `baselinePostIds` is treated as a newly added page.
+    var baselinePostIds: [Int]
+    /// Full list of post IDs observed in the pool during the current app session. Rolled into `baselinePostIds` on next launch.
+    var latestObservedPostIds: [Int]
+    var lastCheckedAt: Date?
+
+    init(
+        poolId: Int,
+        poolName: String,
+        category: String = "series",
+        addedAt: Date = Date(),
+        baselinePostIds: [Int] = [],
+        latestObservedPostIds: [Int] = [],
+        lastCheckedAt: Date? = nil
+    ) {
+        self.poolId = poolId
+        self.poolName = poolName
+        self.category = category
+        self.addedAt = addedAt
+        self.baselinePostIds = baselinePostIds
+        self.latestObservedPostIds = latestObservedPostIds
+        self.lastCheckedAt = lastCheckedAt
+    }
+
+    var formattedName: String {
+        poolName.replacingOccurrences(of: "_", with: " ")
+    }
+
+    var isSeries: Bool {
+        category.lowercased() == "series"
+    }
+}

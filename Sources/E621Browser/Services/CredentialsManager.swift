@@ -120,6 +120,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var followedPools: [FollowedPoolSubscription] {
+        didSet {
+            saveFollowedPoolsToDefaults()
+        }
+    }
+
     var hasCredentials: Bool {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -253,6 +259,12 @@ final class AppSettings: ObservableObject {
         } else {
             self.followedTags = []
         }
+        if let poolData = defaults.data(forKey: "e621_followed_pool_subscriptions"),
+           let decodedPools = try? JSONDecoder().decode([FollowedPoolSubscription].self, from: poolData) {
+            self.followedPools = decodedPools
+        } else {
+            self.followedPools = []
+        }
         self.apiKey = ""
         self.apiKey = loadAPIKeyFromKeychain()
     }
@@ -347,6 +359,77 @@ final class AppSettings: ObservableObject {
     private func saveFollowedTagsToDefaults() {
         if let data = try? JSONEncoder().encode(followedTags) {
             defaults.set(data, forKey: "e621_followed_tag_subscriptions")
+        }
+    }
+
+    // MARK: - Followed Pool Subscriptions
+
+    func isFollowingPool(_ poolId: Int) -> Bool {
+        followedPools.contains { $0.poolId == poolId }
+    }
+
+    @discardableResult
+    func followPool(_ pool: E621Pool) -> FollowedPoolSubscription {
+        if let existing = followedPools.first(where: { $0.poolId == pool.id }) {
+            return existing
+        }
+        let sub = FollowedPoolSubscription(
+            poolId: pool.id,
+            poolName: pool.name,
+            category: pool.category,
+            baselinePostIds: pool.postIds,
+            latestObservedPostIds: pool.postIds,
+            lastCheckedAt: Date()
+        )
+        followedPools.insert(sub, at: 0)
+        return sub
+    }
+
+    func unfollowPool(_ poolId: Int) {
+        followedPools.removeAll { $0.poolId == poolId }
+    }
+
+    func toggleFollowPool(_ pool: E621Pool) {
+        if isFollowingPool(pool.id) {
+            unfollowPool(pool.id)
+        } else {
+            followPool(pool)
+        }
+    }
+
+    func updateFollowedPoolSubscription(_ updated: FollowedPoolSubscription) {
+        if let idx = followedPools.firstIndex(where: { $0.poolId == updated.poolId }) {
+            followedPools[idx] = updated
+        }
+    }
+
+    /// Called once when the app launches so that the pool pages observed during the previous app session
+    /// become the baseline for detecting newly added pool pages since the app was last opened.
+    func advanceFollowedPoolBaselinesForNewLaunch() {
+        var updatedList = followedPools
+        var didChange = false
+        for i in updatedList.indices {
+            if !updatedList[i].latestObservedPostIds.isEmpty {
+                let mergedSet = Set(updatedList[i].baselinePostIds).union(updatedList[i].latestObservedPostIds)
+                if mergedSet.count != Set(updatedList[i].baselinePostIds).count {
+                    // Preserve order using latestObservedPostIds plus any baseline IDs
+                    var ordered = updatedList[i].latestObservedPostIds
+                    for oldId in updatedList[i].baselinePostIds where !ordered.contains(oldId) {
+                        ordered.append(oldId)
+                    }
+                    updatedList[i].baselinePostIds = ordered
+                    didChange = true
+                }
+            }
+        }
+        if didChange {
+            followedPools = updatedList
+        }
+    }
+
+    private func saveFollowedPoolsToDefaults() {
+        if let data = try? JSONEncoder().encode(followedPools) {
+            defaults.set(data, forKey: "e621_followed_pool_subscriptions")
         }
     }
 

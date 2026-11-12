@@ -9,6 +9,7 @@ enum SidebarDestination: Hashable {
     case favorites
     case followedTags
     case pools
+    case followedPools
     case massDownloader
     case savedSearch(String)
 }
@@ -44,6 +45,8 @@ final class BrowserViewModel: ObservableObject {
     @Published var loadedPools: [Int: E621Pool] = [:]
     @Published var requestedPoolIdToOpen: Int? = nil
     @Published var requestedTagToFollow: String? = nil
+    @Published var requestedPoolToFollow: E621Pool? = nil
+    @Published var requestedPoolIdToFollow: Int? = nil
 
     // Track in-flight favorite requests by post ID
     @Published var favoritingPostIds: Set<Int> = []
@@ -101,7 +104,7 @@ final class BrowserViewModel: ObservableObject {
         case .savedSearch(let query):
             searchText = query
             Task { await loadPosts(resetPage: true) }
-        case .followedTags, .pools, .massDownloader, .none:
+        case .followedTags, .pools, .followedPools, .massDownloader, .none:
             break
         }
     }
@@ -359,6 +362,28 @@ final class BrowserViewModel: ObservableObject {
         } else {
             requestedTagToFollow = trimmed
             showToast("Following upload history for \"\(trimmed)\"")
+        }
+    }
+
+    func toggleFollowPool(_ pool: E621Pool) {
+        if AppSettings.shared.isFollowingPool(pool.id) {
+            AppSettings.shared.unfollowPool(pool.id)
+            showToast("Unfollowed pool \"\(pool.formattedName)\"")
+        } else {
+            requestedPoolToFollow = pool
+            showToast("Following pool \"\(pool.formattedName)\"")
+        }
+    }
+
+    func toggleFollowPoolById(_ poolId: Int) {
+        if let loaded = loadedPools[poolId] {
+            toggleFollowPool(loaded)
+        } else if AppSettings.shared.isFollowingPool(poolId) {
+            AppSettings.shared.unfollowPool(poolId)
+            showToast("Unfollowed pool #\(poolId)")
+        } else {
+            requestedPoolIdToFollow = poolId
+            showToast("Following pool #\(poolId)")
         }
     }
 

@@ -6,6 +6,7 @@ struct MainBrowserView: View {
     @StateObject private var massDownloaderVM = MassDownloaderViewModel()
     @StateObject private var poolBrowserVM = PoolBrowserViewModel()
     @StateObject private var followedTagsVM = FollowedTagsViewModel()
+    @StateObject private var followedPoolsVM = FollowedPoolsViewModel()
     @ViewState private var showInspector: Bool = true
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -33,6 +34,14 @@ struct MainBrowserView: View {
                             massDownloaderVM: massDownloaderVM,
                             showInspector: $showInspector
                         )
+                    case .followedPools:
+                        FollowedPoolsView(
+                            followedPoolsVM: followedPoolsVM,
+                            poolBrowserVM: poolBrowserVM,
+                            browserVM: viewModel,
+                            massDownloaderVM: massDownloaderVM,
+                            showInspector: $showInspector
+                        )
                     default:
                         centerFeedColumn
                     }
@@ -41,7 +50,13 @@ struct MainBrowserView: View {
 
                 if showInspector {
                     if let selected = viewModel.selectedPost {
-                        let isGalleryActiveOnFeed = (viewModel.layoutMode == .gallery && viewModel.sidebarSelection != .pools && viewModel.sidebarSelection != .massDownloader)
+                        let isGalleryActiveOnFeed = (
+                            viewModel.layoutMode == .gallery &&
+                            viewModel.sidebarSelection != .pools &&
+                            viewModel.sidebarSelection != .followedPools &&
+                            viewModel.sidebarSelection != .followedTags &&
+                            viewModel.sidebarSelection != .massDownloader
+                        )
                         PostDetailInspectorView(
                             post: selected,
                             viewModel: viewModel,
@@ -134,6 +149,7 @@ struct MainBrowserView: View {
         .task {
             await viewModel.ensureInitialLoad()
             await followedTagsVM.performStartupCheckIfNeeded(browserVM: viewModel)
+            await followedPoolsVM.performStartupCheckIfNeeded(browserVM: viewModel)
         }
         .onChange(of: viewModel.requestedPoolIdToOpen) { _, poolId in
             if let poolId {
@@ -145,6 +161,18 @@ struct MainBrowserView: View {
             if let tagQuery {
                 followedTagsVM.followTagQuery(tagQuery)
                 viewModel.requestedTagToFollow = nil
+            }
+        }
+        .onChange(of: viewModel.requestedPoolToFollow) { _, pool in
+            if let pool {
+                followedPoolsVM.followPool(pool)
+                viewModel.requestedPoolToFollow = nil
+            }
+        }
+        .onChange(of: viewModel.requestedPoolIdToFollow) { _, poolId in
+            if let poolId {
+                followedPoolsVM.followPoolById(poolId)
+                viewModel.requestedPoolIdToFollow = nil
             }
         }
         .overlay(alignment: .bottom) {
@@ -206,6 +234,24 @@ struct MainBrowserView: View {
 
                 NavigationLink(value: SidebarDestination.pools) {
                     Label("Pool Browser", systemImage: "books.vertical.fill")
+                }
+
+                NavigationLink(value: SidebarDestination.followedPools) {
+                    HStack {
+                        Label("Followed Pools", systemImage: "book.pages.fill")
+                        Spacer()
+                        if followedPoolsVM.isChecking {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else if followedPoolsVM.totalNewPagesCount > 0 {
+                            Text("\(followedPoolsVM.totalNewPagesCount) NEW")
+                                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.purple, in: Capsule())
+                        }
+                    }
                 }
 
                 NavigationLink(value: SidebarDestination.massDownloader) {
