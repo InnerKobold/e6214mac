@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 import AVKit
 import AppKit
+import QuartzCore
 
 // MARK: - Native AppKit Animated GIF View for Thumbnails
 
@@ -189,6 +190,7 @@ private final class FullscreenKeyWindow: NSWindow {
 /// Transparent click-catcher view that accepts the very first mouse click in both normal and borderless fullscreen windows.
 private final class FirstMouseClickCatcherView: NSView {
     var onClick: (() -> Void)?
+    var onClickWithView: ((NSView) -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
@@ -201,6 +203,21 @@ private final class FirstMouseClickCatcherView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         onClick?()
+        onClickWithView?(self)
+    }
+}
+
+private struct ScreenTapCatcherRepresentable: NSViewRepresentable {
+    let onTap: (NSView) -> Void
+
+    func makeNSView(context: Context) -> FirstMouseClickCatcherView {
+        let view = FirstMouseClickCatcherView()
+        view.onClickWithView = onTap
+        return view
+    }
+
+    func updateNSView(_ nsView: FirstMouseClickCatcherView, context: Context) {
+        nsView.onClickWithView = onTap
     }
 }
 
@@ -210,31 +227,61 @@ final class FullscreenStaticImageWindowManager {
 
     private var fullscreenWindow: FullscreenKeyWindow?
     private weak var previousMainWindow: NSWindow?
+    private weak var sourceAnchorView: NSView?
+    private var initialSourceScreenRect: NSRect = .zero
+    private var backdropView: NSView?
+    private var animatedImageContainer: NSView?
+    private var imageView: NSImageView?
     private var keyEventMonitor: Any?
+    private var loadTask: Task<Void, Never>?
+    private var isClosing: Bool = false
 
     var isShowingFullscreen: Bool {
         fullscreenWindow != nil
     }
 
-    func toggle(url: URL?) {
+    func toggle(url: URL?, highResURL: URL? = nil, sourceView: NSView? = nil) {
         if isShowingFullscreen {
-            dismiss()
+            dismissAnimated()
         } else {
-            present(url: url)
+            presentAnimated(url: url, highResURL: highResURL, sourceView: sourceView)
         }
     }
 
-    func present(url: URL?) {
-        guard let url else { return }
+    func presentAnimated(url: URL?, highResURL: URL? = nil, sourceView: NSView? = nil) {
+        guard let primaryURL = url ?? highResURL else { return }
         if isShowingFullscreen {
-            dismiss()
+            dismissImmediately()
         }
+        isClosing = false
+        sourceAnchorView = sourceView
 
-        let sourceWindow = NSApp.keyWindow ?? NSApp.mainWindow
+        let sourceWindow = sourceView?.window ?? NSApp.keyWindow ?? NSApp.mainWindow
         guard let screen = sourceWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
         previousMainWindow = sourceWindow
 
         let screenFrame = screen.frame
+        let startScreenRect: NSRect
+        if let sv = sourceView, let win = sv.window {
+            let rectInWin = sv.convert(sv.bounds, to: nil)
+            startScreenRect = win.convertToScreen(rectInWin)
+        } else {
+            startScreenRect = NSRect(
+                x: screenFrame.midX - 220,
+                y: screenFrame.midY - 220,
+                width: 440,
+                height: 440
+            )
+        }
+        initialSourceScreenRect = startScreenRect
+
+        let startFrameInWindow = NSRect(
+            x: startScreenRect.minX - screenFrame.minX,
+            y: startScreenRect.minY - screenFrame.minY,
+            width: max(startScreenRect.width, 40),
+            height: max(startScreenRect.height, 40)
+        )
+
         let fsWindow = FullscreenKeyWindow(
             contentRect: screenFrame,
             styleMask: [.borderless],
@@ -242,57 +289,151 @@ final class FullscreenStaticImageWindowManager {
             defer: false
         )
         fsWindow.level = .statusBar + 1
-        fsWindow.backgroundColor = .black
-        fsWindow.isOpaque = true
+        fsWindow.backgroundColor = .clear
+        fsWindow.isOpaque = false
         fsWindow.hasShadow = false
         fsWindow.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
         fsWindow.isReleasedWhenClosed = false
         fsWindow.onEscapePressed = { [weak self] in
-            self?.dismiss()
+            self?.dismissAnimated()
         }
 
-        let containerView = NSView(frame: NSRect(origin: .zero, size: screenFrame.size))
-        containerView.wantsLayer = true
-        containerView.layer?.backgroundColor = NSColor.black.cgColor
+        let rootView = NSView(frame: NSRect(origin: .zero, size: screenFrame.size))
+        rootView.wantsLayer = true
+        rootView.layer?.backgroundColor = NSColor.clear.cgColor
 
-        let hostedImage = NSHostingView(
-            rootView: ZStack {
-                Color.black.ignoresSafeArea()
-                RemoteImageView(url: url, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        )
-        hostedImage.frame = containerView.bounds
-        hostedImage.autoresizingMask = [.width, .height]
-        containerView.addSubview(hostedImage)
+        let backdrop = NSView(frame: rootView.bounds)
+        backdrop.wantsLayer = true
+        backdrop.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.94).cgColor
+        backdrop.alphaValue = 0.0
+        backdrop.autoresizingMask = [.width, .height]
+        rootView.addSubview(backdrop)
+        self.backdropView = backdrop
 
-        let clickCatcher = FirstMouseClickCatcherView(frame: containerView.bounds)
+        let imgContainer = NSView(frame: startFrameInWindow)
+        imgContainer.wantsLayer = true
+        imgContainer.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let nsImgView = NSImageView(frame: imgContainer.bounds)
+        nsImgView.wantsLayer = true
+        nsImgView.imageScaling = .scaleProportionallyUpOrDown
+        nsImgView.imageAlignment = .alignCenter
+        nsImgView.animates = true
+        nsImgView.autoresizingMask = [.width, .height]
+
+        if let cached = ImageMemoryCache.shared.image(for: primaryURL) {
+            nsImgView.image = cached
+        } else if let highResURL, let cachedHigh = ImageMemoryCache.shared.image(for: highResURL) {
+            nsImgView.image = cachedHigh
+        }
+
+        imgContainer.addSubview(nsImgView)
+        rootView.addSubview(imgContainer)
+        self.animatedImageContainer = imgContainer
+        self.imageView = nsImgView
+
+        let clickCatcher = FirstMouseClickCatcherView(frame: rootView.bounds)
         clickCatcher.autoresizingMask = [.width, .height]
         clickCatcher.onClick = { [weak self] in
-            self?.dismiss()
+            self?.dismissAnimated()
         }
-        containerView.addSubview(clickCatcher)
+        rootView.addSubview(clickCatcher)
 
-        fsWindow.contentView = containerView
+        fsWindow.contentView = rootView
         fsWindow.setFrame(screenFrame, display: true)
         fsWindow.makeKeyAndOrderFront(nil)
         fullscreenWindow = fsWindow
 
+        // Load image (or upgrade to highResURL if available) asynchronously
+        let targetLoadURL = highResURL ?? primaryURL
+        loadTask = Task { [weak self] in
+            if let cached = ImageMemoryCache.shared.image(for: targetLoadURL) {
+                self?.imageView?.image = cached
+                return
+            }
+            if self?.imageView?.image == nil, let fallbackCached = ImageMemoryCache.shared.image(for: primaryURL) {
+                self?.imageView?.image = fallbackCached
+            }
+            if let data = try? await E621APIClient.shared.downloadMediaData(from: targetLoadURL),
+               !Task.isCancelled,
+               let decoded = await Task.detached(priority: .userInitiated, operation: { NSImage(data: data) }).value {
+                ImageMemoryCache.shared.insert(decoded, for: targetLoadURL, cost: data.count)
+                if !Task.isCancelled {
+                    self?.imageView?.image = decoded
+                }
+            }
+        }
+
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isShowingFullscreen else { return event }
             if event.keyCode == 53 { // Escape key
-                self.dismiss()
+                self.dismissAnimated()
                 return nil
             }
             return event
         }
+
+        // Smoothly animate from the right inspector tab frame to full screen
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.28
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 0.88, 0.24, 1.0)
+            context.allowsImplicitAnimation = true
+            backdrop.animator().alphaValue = 1.0
+            imgContainer.animator().frame = rootView.bounds
+        }
     }
 
-    func dismiss() {
+    func dismissAnimated() {
+        guard let fsWindow = fullscreenWindow, !isClosing else { return }
+        isClosing = true
+        loadTask?.cancel()
+        loadTask = nil
+
         if let monitor = keyEventMonitor {
             NSEvent.removeMonitor(monitor)
             keyEventMonitor = nil
         }
+
+        let screenFrame = fsWindow.frame
+        let destinationScreenRect: NSRect
+        if let sv = sourceAnchorView, let win = sv.window {
+            let rectInWin = sv.convert(sv.bounds, to: nil)
+            destinationScreenRect = win.convertToScreen(rectInWin)
+        } else {
+            destinationScreenRect = initialSourceScreenRect
+        }
+
+        let targetFrameInWindow = NSRect(
+            x: destinationScreenRect.minX - screenFrame.minX,
+            y: destinationScreenRect.minY - screenFrame.minY,
+            width: max(destinationScreenRect.width, 40),
+            height: max(destinationScreenRect.height, 40)
+        )
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.24
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1.0)
+            context.allowsImplicitAnimation = true
+            self.backdropView?.animator().alphaValue = 0.0
+            self.animatedImageContainer?.animator().frame = targetFrameInWindow
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                self?.dismissImmediately()
+            }
+        })
+    }
+
+    func dismissImmediately() {
+        loadTask?.cancel()
+        loadTask = nil
+        isClosing = false
+        if let monitor = keyEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyEventMonitor = nil
+        }
+        backdropView = nil
+        animatedImageContainer = nil
+        imageView = nil
         if let fsWindow = fullscreenWindow {
             fsWindow.orderOut(nil)
             fsWindow.close()
@@ -439,6 +580,9 @@ private final class NativeHUDButtonView: NSView {
 final class VideoPlayerHostView: NSView {
     let webView: WKWebView
     private var fullscreenWindow: FullscreenKeyWindow?
+    private var fullscreenBackdropView: NSView?
+    private var initialSourceScreenRect: NSRect = .zero
+    private var isAnimatingExit: Bool = false
     private weak var previousMainWindow: NSWindow?
     private var keyEventMonitor: Any?
     private var mouseActivityMonitor: Any?
@@ -696,16 +840,38 @@ final class VideoPlayerHostView: NSView {
 
     func toggleFullscreen() {
         if isFullscreen {
-            exitFullscreen()
+            exitFullscreen(animated: true)
         } else {
             enterFullscreen()
         }
     }
 
     func enterFullscreen() {
-        guard !isFullscreen else { return }
+        guard !isFullscreen && !isAnimatingExit else { return }
         let sourceWindow = self.window ?? NSApp.keyWindow ?? NSApp.mainWindow
         guard let screen = sourceWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+
+        let screenFrame = screen.frame
+        let startScreenRect: NSRect
+        if let win = self.window {
+            let rectInWin = self.convert(self.bounds, to: nil)
+            startScreenRect = win.convertToScreen(rectInWin)
+        } else {
+            startScreenRect = NSRect(
+                x: screenFrame.midX - 220,
+                y: screenFrame.midY - 220,
+                width: 440,
+                height: 440
+            )
+        }
+        initialSourceScreenRect = startScreenRect
+
+        let startFrameInWindow = NSRect(
+            x: startScreenRect.minX - screenFrame.minX,
+            y: startScreenRect.minY - screenFrame.minY,
+            width: max(startScreenRect.width, 40),
+            height: max(startScreenRect.height, 40)
+        )
 
         isFullscreen = true
         previousMainWindow = sourceWindow
@@ -713,7 +879,6 @@ final class VideoPlayerHostView: NSView {
         fullscreenButton.resetHoverState()
         updateFullscreenButtonAppearance()
 
-        let screenFrame = screen.frame
         let fsWindow = FullscreenKeyWindow(
             contentRect: screenFrame,
             styleMask: [.borderless],
@@ -721,27 +886,35 @@ final class VideoPlayerHostView: NSView {
             defer: false
         )
         fsWindow.level = .statusBar + 1
-        fsWindow.backgroundColor = .black
-        fsWindow.isOpaque = true
+        fsWindow.backgroundColor = .clear
+        fsWindow.isOpaque = false
         fsWindow.hasShadow = false
         fsWindow.acceptsMouseMovedEvents = true
         fsWindow.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
         fsWindow.isReleasedWhenClosed = false
         fsWindow.onEscapePressed = { [weak self] in
-            self?.exitFullscreen()
+            self?.exitFullscreen(animated: true)
         }
 
         let contentView = NSView(frame: NSRect(origin: .zero, size: screenFrame.size))
         contentView.wantsLayer = true
-        contentView.layer?.backgroundColor = NSColor.black.cgColor
+        contentView.layer?.backgroundColor = NSColor.clear.cgColor
         fsWindow.contentView = contentView
+
+        let backdrop = NSView(frame: contentView.bounds)
+        backdrop.wantsLayer = true
+        backdrop.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.95).cgColor
+        backdrop.alphaValue = 0.0
+        backdrop.autoresizingMask = [.width, .height]
+        contentView.addSubview(backdrop)
+        fullscreenBackdropView = backdrop
 
         webView.removeFromSuperview()
         gifClickCatcher.removeFromSuperview()
         muteButton.removeFromSuperview()
         fullscreenButton.removeFromSuperview()
 
-        webView.frame = contentView.bounds
+        webView.frame = startFrameInWindow
         webView.autoresizingMask = [.width, .height]
         gifClickCatcher.frame = contentView.bounds
         gifClickCatcher.autoresizingMask = [.width, .height]
@@ -759,27 +932,76 @@ final class VideoPlayerHostView: NSView {
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isFullscreen else { return event }
             if event.keyCode == 53 { // Escape key
-                self.exitFullscreen()
+                self.exitFullscreen(animated: true)
                 return nil
             }
             return event
         }
 
-        webView.evaluateJavaScript("document.body.classList.add('is-fullscreen');", completionHandler: nil)
         registerUserActivity()
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.28
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 0.88, 0.24, 1.0)
+            context.allowsImplicitAnimation = true
+            backdrop.animator().alphaValue = 1.0
+            self.webView.animator().frame = contentView.bounds
+        }
     }
 
-    func exitFullscreen() {
-        guard isFullscreen else { return }
-        isFullscreen = false
-        muteButton.resetHoverState()
-        fullscreenButton.resetHoverState()
-        updateFullscreenButtonAppearance()
+    func exitFullscreen(animated: Bool = true) {
+        guard isFullscreen && !isAnimatingExit else { return }
 
         if let monitor = keyEventMonitor {
             NSEvent.removeMonitor(monitor)
             keyEventMonitor = nil
         }
+
+        guard animated, let fsWindow = fullscreenWindow else {
+            finishExitFullscreen()
+            return
+        }
+
+        isAnimatingExit = true
+        muteButton.isHidden = true
+        fullscreenButton.isHidden = true
+
+        let screenFrame = fsWindow.frame
+        let destinationScreenRect: NSRect
+        if let win = self.window {
+            let rectInWin = self.convert(self.bounds, to: nil)
+            destinationScreenRect = win.convertToScreen(rectInWin)
+        } else {
+            destinationScreenRect = initialSourceScreenRect
+        }
+
+        let targetFrameInWindow = NSRect(
+            x: destinationScreenRect.minX - screenFrame.minX,
+            y: destinationScreenRect.minY - screenFrame.minY,
+            width: max(destinationScreenRect.width, 40),
+            height: max(destinationScreenRect.height, 40)
+        )
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.24
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1.0)
+            context.allowsImplicitAnimation = true
+            self.fullscreenBackdropView?.animator().alphaValue = 0.0
+            self.webView.animator().frame = targetFrameInWindow
+        }, completionHandler: { [weak self] in
+            DispatchQueue.main.async {
+                self?.finishExitFullscreen()
+            }
+        })
+    }
+
+    private func finishExitFullscreen() {
+        isFullscreen = false
+        isAnimatingExit = false
+        muteButton.resetHoverState()
+        fullscreenButton.resetHoverState()
+        updateFullscreenButtonAppearance()
+        updateHUDVisibility()
 
         webView.removeFromSuperview()
         gifClickCatcher.removeFromSuperview()
@@ -799,6 +1021,7 @@ final class VideoPlayerHostView: NSView {
         needsLayout = true
         layoutSubtreeIfNeeded()
 
+        fullscreenBackdropView = nil
         if let fsWindow = fullscreenWindow {
             fsWindow.orderOut(nil)
             fsWindow.close()
@@ -809,7 +1032,6 @@ final class VideoPlayerHostView: NSView {
             prev.makeKeyAndOrderFront(nil)
         }
 
-        webView.evaluateJavaScript("document.body.classList.remove('is-fullscreen');", completionHandler: nil)
         registerUserActivity()
     }
 }
@@ -858,7 +1080,7 @@ struct WebMediaContainerView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ hostView: VideoPlayerHostView, coordinator: Coordinator) {
-        hostView.exitFullscreen()
+        hostView.exitFullscreen(animated: false)
         hostView.cleanupMonitors()
         let webView = hostView.webView
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "videoPlayer")
@@ -1117,9 +1339,14 @@ struct PostMediaViewer: View {
                                 width: max(geo.size.width * zoomScale, 100),
                                 height: max(geo.size.height * zoomScale, 100)
                             )
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                FullscreenStaticImageWindowManager.shared.toggle(url: activeImageURL)
+                            .overlay {
+                                ScreenTapCatcherRepresentable { sourceNSView in
+                                    FullscreenStaticImageWindowManager.shared.toggle(
+                                        url: activeImageURL,
+                                        highResURL: post.resolvedFileURL ?? activeImageURL,
+                                        sourceView: sourceNSView
+                                    )
+                                }
                             }
                     }
                 }
