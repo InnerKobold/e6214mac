@@ -785,3 +785,66 @@ struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
         category.lowercased() == "series"
     }
 }
+
+// MARK: - Saved Tag & Pool Backup Export / Import Models
+
+enum DataImportMode: String, CaseIterable, Identifiable {
+    case merge = "Merge with Existing"
+    case replace = "Replace Existing"
+
+    var id: String { rawValue }
+}
+
+struct DataImportSummary {
+    let savedSearchesCount: Int
+    let followedTagsCount: Int
+    let followedPoolsCount: Int
+
+    var statusDescription: String {
+        "Loaded \(followedTagsCount) followed tag\(followedTagsCount == 1 ? "" : "s"), \(followedPoolsCount) followed pool\(followedPoolsCount == 1 ? "" : "s"), and \(savedSearchesCount) saved search\(savedSearchesCount == 1 ? "" : "es")."
+    }
+}
+
+struct E621UserDataBackup: Codable {
+    var appName: String = "E621Browser"
+    var formatVersion: Int = 1
+    var exportedAt: Date = Date()
+    var savedSearches: [String]
+    var followedTags: [FollowedTagSubscription]
+    var followedPools: [FollowedPoolSubscription]
+
+    enum CodingKeys: String, CodingKey {
+        case appName = "app_name"
+        case formatVersion = "format_version"
+        case exportedAt = "exported_at"
+        case savedSearches = "saved_searches"
+        case followedTags = "followed_tags"
+        case followedPools = "followed_pools"
+    }
+
+    init(
+        appName: String = "E621Browser",
+        formatVersion: Int = 1,
+        exportedAt: Date = Date(),
+        savedSearches: [String],
+        followedTags: [FollowedTagSubscription],
+        followedPools: [FollowedPoolSubscription]
+    ) {
+        self.appName = appName
+        self.formatVersion = formatVersion
+        self.exportedAt = exportedAt
+        self.savedSearches = savedSearches
+        self.followedTags = followedTags
+        self.followedPools = followedPools
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.appName = (try? c.decodeIfPresent(String.self, forKey: .appName)) ?? "E621Browser"
+        self.formatVersion = (try? c.decodeIfPresent(Int.self, forKey: .formatVersion)) ?? 1
+        self.exportedAt = (try? c.decodeIfPresent(Date.self, forKey: .exportedAt)) ?? Date()
+        self.savedSearches = (try? c.decodeIfPresent([String].self, forKey: .savedSearches)) ?? []
+        self.followedTags = (try? c.decodeIfPresent([FollowedTagSubscription].self, forKey: .followedTags)) ?? []
+        self.followedPools = (try? c.decodeIfPresent([FollowedPoolSubscription].self, forKey: .followedPools)) ?? []
+    }
+}

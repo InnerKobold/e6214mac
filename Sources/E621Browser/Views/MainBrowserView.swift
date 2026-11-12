@@ -175,6 +175,12 @@ struct MainBrowserView: View {
                 viewModel.requestedPoolIdToFollow = nil
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .didImportTagsAndPoolsData)) { _ in
+            Task {
+                await followedTagsVM.checkAllFollowedTags()
+                await followedPoolsVM.checkAllFollowedPools()
+            }
+        }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.statusToast {
                 HStack(spacing: 8) {

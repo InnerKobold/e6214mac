@@ -105,6 +105,43 @@ struct FollowedPoolsView: View {
                     .buttonStyle(LiquidGlassButtonStyle(tint: .green))
                     .help("Mark new pool pages as seen and advance baseline")
                 }
+
+                Menu {
+                    Button {
+                        if case .success(let url) = settings.exportTagsAndPoolsInteractive() {
+                            browserVM.showToast("Exported tags & pools to \(url.lastPathComponent)")
+                        }
+                    } label: {
+                        Label("Export Saved Tags & Pools (.json)…", systemImage: "square.and.arrow.up")
+                    }
+
+                    Divider()
+
+                    Button {
+                        if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .merge) {
+                            browserVM.showToast(summary.statusDescription)
+                        }
+                    } label: {
+                        Label("Import & Merge from File (.json)…", systemImage: "square.and.arrow.down")
+                    }
+
+                    Button {
+                        if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .replace) {
+                            browserVM.showToast(summary.statusDescription)
+                        }
+                    } label: {
+                        Label("Import & Replace from File (.json)…", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } label: {
+                    Label("Export / Import", systemImage: "externaldrive.badge.checkmark")
+                        .font(.caption.weight(.semibold))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .liquidGlassCapsule(isActive: false, tint: .purple)
+                .help("Export or import saved tags and pools (.json)")
             }
 
             // Row 2: Followed Pool Pills Strip

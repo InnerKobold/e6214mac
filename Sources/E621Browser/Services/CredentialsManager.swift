@@ -1,6 +1,12 @@
 import Foundation
 import Security
 import Combine
+import AppKit
+import UniformTypeIdentifiers
+
+extension Notification.Name {
+    static let didImportTagsAndPoolsData = Notification.Name("com.evanlands.E621Browser.didImportTagsAndPoolsData")
+}
 
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
@@ -430,6 +436,145 @@ final class AppSettings: ObservableObject {
     private func saveFollowedPoolsToDefaults() {
         if let data = try? JSONEncoder().encode(followedPools) {
             defaults.set(data, forKey: "e621_followed_pool_subscriptions")
+        }
+    }
+
+    // MARK: - Export & Import Saved Tags and Pools
+
+    func exportTagsAndPoolsData() throws -> Data {
+        let backup = E621UserDataBackup(
+            savedSearches: savedSearches,
+            followedTags: followedTags,
+            followedPools: followedPools
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(backup)
+    }
+
+    @discardableResult
+    func importTagsAndPoolsData(_ data: Data, mode: DataImportMode) throws -> DataImportSummary {
+        let backup: E621UserDataBackup
+        let isoDecoder = JSONDecoder()
+        isoDecoder.dateDecodingStrategy = .iso8601
+        if let decodedISO = try? isoDecoder.decode(E621UserDataBackup.self, from: data) {
+            backup = decodedISO
+        } else {
+            let fallbackDecoder = JSONDecoder()
+            backup = try fallbackDecoder.decode(E621UserDataBackup.self, from: data)
+        }
+
+        switch mode {
+        case .replace:
+            savedSearches = backup.savedSearches
+            followedTags = backup.followedTags
+            followedPools = backup.followedPools
+
+        case .merge:
+            // 1. Merge Saved Searches (case-insensitively deduplicated)
+            var mergedSearches = savedSearches
+            for query in backup.savedSearches {
+                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                if !mergedSearches.contains(where: { $0.lowercased() == trimmed.lowercased() }) {
+                    mergedSearches.append(trimmed)
+                }
+            }
+            savedSearches = mergedSearches
+
+            // 2. Merge Followed Tags
+            var mergedTags = followedTags
+            for incoming in backup.followedTags {
+                let normIncoming = normalizeTagQuery(incoming.query)
+                guard !normIncoming.isEmpty else { continue }
+                if let existingIdx = mergedTags.firstIndex(where: { normalizeTagQuery($0.query).lowercased() == normIncoming.lowercased() }) {
+                    if let incBase = incoming.baselinePostId {
+                        mergedTags[existingIdx].baselinePostId = max(mergedTags[existingIdx].baselinePostId ?? 0, incBase)
+                    }
+                    if let incObs = incoming.latestObservedPostId {
+                        mergedTags[existingIdx].latestObservedPostId = max(mergedTags[existingIdx].latestObservedPostId ?? 0, incObs)
+                    }
+                } else {
+                    var cleanSub = incoming
+                    cleanSub.query = normIncoming
+                    mergedTags.append(cleanSub)
+                }
+            }
+            followedTags = mergedTags
+
+            // 3. Merge Followed Pools
+            var mergedPools = followedPools
+            for incoming in backup.followedPools {
+                if let existingIdx = mergedPools.firstIndex(where: { $0.poolId == incoming.poolId }) {
+                    var combinedBaseline = mergedPools[existingIdx].baselinePostIds
+                    for pid in incoming.baselinePostIds where !combinedBaseline.contains(pid) {
+                        combinedBaseline.append(pid)
+                    }
+                    mergedPools[existingIdx].baselinePostIds = combinedBaseline
+
+                    var combinedObserved = mergedPools[existingIdx].latestObservedPostIds
+                    for pid in incoming.latestObservedPostIds where !combinedObserved.contains(pid) {
+                        combinedObserved.append(pid)
+                    }
+                    mergedPools[existingIdx].latestObservedPostIds = combinedObserved
+                } else {
+                    mergedPools.append(incoming)
+                }
+            }
+            followedPools = mergedPools
+        }
+
+        NotificationCenter.default.post(name: .didImportTagsAndPoolsData, object: nil)
+        return DataImportSummary(
+            savedSearchesCount: backup.savedSearches.count,
+            followedTagsCount: backup.followedTags.count,
+            followedPoolsCount: backup.followedPools.count
+        )
+    }
+
+    @MainActor
+    func exportTagsAndPoolsInteractive() -> Result<URL, Error>? {
+        let savePanel = NSSavePanel()
+        savePanel.title = "Export Saved Tags & Pools"
+        savePanel.message = "Save your followed tags, followed pools, and pinned tag searches to a JSON backup file."
+        savePanel.nameFieldStringValue = "E621Browser-TagsAndPools.json"
+        savePanel.allowedContentTypes = [.json]
+        savePanel.canCreateDirectories = true
+
+        guard savePanel.runModal() == .OK, let targetURL = savePanel.url else {
+            return nil
+        }
+
+        do {
+            let data = try exportTagsAndPoolsData()
+            try data.write(to: targetURL, options: .atomic)
+            return .success(targetURL)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    @MainActor
+    func importTagsAndPoolsInteractive(mode: DataImportMode) -> Result<DataImportSummary, Error>? {
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Import Saved Tags & Pools"
+        openPanel.message = "Choose a previously exported E621Browser JSON backup file to load your saved tags and pools."
+        openPanel.allowedContentTypes = [.json]
+        openPanel.allowsMultipleSelection = false
+        openPanel.canChooseDirectories = false
+        openPanel.canChooseFiles = true
+
+        guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else {
+            return nil
+        }
+
+        do {
+            let data = try Data(contentsOf: sourceURL)
+            let summary = try importTagsAndPoolsData(data, mode: mode)
+            return .success(summary)
+        } catch {
+            return .failure(error)
         }
     }
 

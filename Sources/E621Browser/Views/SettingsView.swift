@@ -9,6 +9,10 @@ struct SettingsView: View {
     @ViewState private var authTestMessage: String?
     @ViewState private var authTestSucceeded: Bool = false
 
+    @ViewState private var importMode: DataImportMode = .merge
+    @ViewState private var backupStatusMessage: String?
+    @ViewState private var backupStatusSucceeded: Bool = true
+
     private let availableTokens = [
         "{md5}", "{id}", "{artist}", "{character}", "{species}", "{copyright}", "{rating}", "{score}"
     ]
@@ -27,6 +31,12 @@ struct SettingsView: View {
                         Label("Downloader", systemImage: "arrow.down.circle.fill")
                     }
                     .tag(1)
+
+                dataBackupTab
+                    .tabItem {
+                        Label("Data & Backup", systemImage: "externaldrive.fill.badge.checkmark")
+                    }
+                    .tag(2)
             }
             .padding(.top, 8)
 
@@ -223,6 +233,88 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    // MARK: - Tab 3: Data & Backup
+
+    private var dataBackupTab: some View {
+        Form {
+            Section("Current Saved Data") {
+                LabeledContent("Followed Tags & Artists") {
+                    Text("\(settings.followedTags.count)")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                }
+                LabeledContent("Followed Pools") {
+                    Text("\(settings.followedPools.count)")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                }
+                LabeledContent("Pinned Sidebar Tag Searches") {
+                    Text("\(settings.savedSearches.count)")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                }
+            }
+
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Export Tags & Pools Backup (.json)")
+                            .font(.body.weight(.medium))
+                        Text("Saves all followed tags, followed pools, upload history baselines, and pinned sidebar searches to a portable JSON file.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        performExport()
+                    } label: {
+                        Label("Export to File…", systemImage: "square.and.arrow.up")
+                    }
+                }
+            } header: {
+                Text("Export")
+            }
+
+            Section {
+                Picker("When Importing", selection: $importMode) {
+                    ForEach(DataImportMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Import Tags & Pools Backup (.json)")
+                            .font(.body.weight(.medium))
+                        Text(
+                            importMode == .merge
+                                ? "Merges imported tags, pools, and saved searches with your existing list without removing current items."
+                                : "Replaces your current followed tags, followed pools, and saved searches with the imported file."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        performImport()
+                    } label: {
+                        Label("Import from File…", systemImage: "square.and.arrow.down")
+                    }
+                }
+
+                if let msg = backupStatusMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: backupStatusSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(backupStatusSucceeded ? .green : .red)
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundStyle(backupStatusSucceeded ? .green : .red)
+                    }
+                }
+            } header: {
+                Text("Import")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
     // MARK: - Actions
 
     private func testAuthentication() {
@@ -255,6 +347,30 @@ struct SettingsView: View {
         panel.prompt = "Select Download Folder"
         if panel.runModal() == .OK, let url = panel.url {
             settings.downloadDirectoryPath = url.path
+        }
+    }
+
+    private func performExport() {
+        guard let result = settings.exportTagsAndPoolsInteractive() else { return }
+        switch result {
+        case .success(let url):
+            backupStatusSucceeded = true
+            backupStatusMessage = "Exported to \(url.lastPathComponent)"
+        case .failure(let error):
+            backupStatusSucceeded = false
+            backupStatusMessage = "Export failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func performImport() {
+        guard let result = settings.importTagsAndPoolsInteractive(mode: importMode) else { return }
+        switch result {
+        case .success(let summary):
+            backupStatusSucceeded = true
+            backupStatusMessage = summary.statusDescription
+        case .failure(let error):
+            backupStatusSucceeded = false
+            backupStatusMessage = "Import failed: \(error.localizedDescription)"
         }
     }
 }
