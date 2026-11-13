@@ -61,6 +61,21 @@ struct E621BrowserApp: App {
         .commands {
             CommandMenu("Post") {
                 Button(
+                    PostQuickLookManager.shared.isShowingQuickLook ? "Close Quick Look" : "Quick Look Hovered Post"
+                ) {
+                    if PostQuickLookManager.shared.isShowingQuickLook {
+                        PostQuickLookManager.shared.dismissQuickLook(animated: true)
+                    } else if let hovered = PostQuickLookManager.shared.hoveredPost {
+                        PostQuickLookManager.shared.presentQuickLook(for: hovered)
+                    } else if let selected = viewModel.selectedPost {
+                        PostQuickLookManager.shared.presentQuickLook(for: selected)
+                    }
+                }
+                .disabled(PostQuickLookManager.shared.hoveredPost == nil && viewModel.selectedPost == nil && !PostQuickLookManager.shared.isShowingQuickLook)
+
+                Divider()
+
+                Button(
                     viewModel.selectedPost?.isFavorited == true ? "Remove Selected Post from Favorites" : "Add Selected Post to Favorites"
                 ) {
                     if let post = viewModel.selectedPost {

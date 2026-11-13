@@ -183,6 +183,7 @@ struct PostThumbnailCard: View {
         )
         .scaleEffect(isHovered ? 1.15 : 1.0)
         .zIndex(isHovered ? 100 : (isSelected ? 10 : 0))
+        .background(ThumbnailHoverTrackerRepresentable(post: post))
         .contentShape(Rectangle())
         .onTapGesture {
             onSelect()
@@ -192,6 +193,7 @@ struct PostThumbnailCard: View {
                 isHovered = hovering
             }
             if hovering {
+                PostQuickLookManager.shared.setHoveredPost(post, sourceView: nil)
                 Task {
                     try? await Task.sleep(for: .milliseconds(160))
                     if isHovered {
@@ -199,10 +201,19 @@ struct PostThumbnailCard: View {
                     }
                 }
             } else {
+                PostQuickLookManager.shared.clearHoveredPost(postId: post.id)
                 loadHighResPreview = false
             }
         }
         .contextMenu {
+            Button {
+                PostQuickLookManager.shared.presentQuickLook(for: post)
+            } label: {
+                Label("Quick Look Post (Space)", systemImage: "eye")
+            }
+
+            Divider()
+
             Button {
                 onToggleFavorite()
             } label: {

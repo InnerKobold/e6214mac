@@ -305,12 +305,21 @@ final class BrowserViewModel: ObservableObject {
         if let idx = posts.firstIndex(where: { $0.id == id }) {
             posts[idx].isFavorited = isFavorited
             posts[idx].favCount = max(0, posts[idx].favCount + favDelta)
+            PostQuickLookManager.shared.updateHoveredPostModel(posts[idx])
         }
         if selectedPost?.id == id {
             selectedPost?.isFavorited = isFavorited
             if let currentFavs = selectedPost?.favCount {
                 selectedPost?.favCount = max(0, currentFavs + favDelta)
             }
+            if let sel = selectedPost {
+                PostQuickLookManager.shared.updateHoveredPostModel(sel)
+            }
+        }
+        if var qlPost = PostQuickLookManager.shared.activePost, qlPost.id == id {
+            qlPost.isFavorited = isFavorited
+            qlPost.favCount = max(0, qlPost.favCount + favDelta)
+            PostQuickLookManager.shared.updateHoveredPostModel(qlPost)
         }
     }
 
@@ -325,6 +334,7 @@ final class BrowserViewModel: ObservableObject {
         if selectedPost?.id == mod.id {
             selectedPost = mod
         }
+        PostQuickLookManager.shared.updateHoveredPostModel(mod)
     }
 
     // MARK: - Relationships & Pools

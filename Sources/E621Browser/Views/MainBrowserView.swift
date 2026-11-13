@@ -154,6 +154,7 @@ struct MainBrowserView: View {
             })
         }
         .task {
+            PostQuickLookManager.shared.browserViewModel = viewModel
             await viewModel.ensureInitialLoad()
             await followedTagsVM.performStartupCheckIfNeeded(browserVM: viewModel)
             await followedPoolsVM.performStartupCheckIfNeeded(browserVM: viewModel)
