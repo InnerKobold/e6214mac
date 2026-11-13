@@ -4,6 +4,7 @@ struct MainBrowserView: View {
     @ObservedObject var viewModel: BrowserViewModel
     @ObservedObject var settings = AppSettings.shared
     @StateObject private var massDownloaderVM = MassDownloaderViewModel()
+    @StateObject private var poolDownloaderVM = PoolDownloaderViewModel()
     @StateObject private var poolBrowserVM = PoolBrowserViewModel()
     @StateObject private var followedTagsVM = FollowedTagsViewModel()
     @StateObject private var followedPoolsVM = FollowedPoolsViewModel()
@@ -42,6 +43,11 @@ struct MainBrowserView: View {
                             massDownloaderVM: massDownloaderVM,
                             showInspector: $showInspector
                         )
+                    case .poolDownloader:
+                        PoolDownloaderView(
+                            poolDownloaderVM: poolDownloaderVM,
+                            browserVM: viewModel
+                        )
                     default:
                         centerFeedColumn
                     }
@@ -55,6 +61,7 @@ struct MainBrowserView: View {
                             viewModel.sidebarSelection != .pools &&
                             viewModel.sidebarSelection != .followedPools &&
                             viewModel.sidebarSelection != .followedTags &&
+                            viewModel.sidebarSelection != .poolDownloader &&
                             viewModel.sidebarSelection != .massDownloader
                         )
                         PostDetailInspectorView(
@@ -175,6 +182,18 @@ struct MainBrowserView: View {
                 viewModel.requestedPoolIdToFollow = nil
             }
         }
+        .onChange(of: viewModel.requestedPoolForDownloader) { _, pool in
+            if let pool {
+                poolDownloaderVM.selectPool(pool, startImmediately: true)
+                viewModel.requestedPoolForDownloader = nil
+            }
+        }
+        .onChange(of: viewModel.requestedPoolIdForDownloader) { _, poolId in
+            if let poolId {
+                poolDownloaderVM.selectPoolById(poolId, startImmediately: true)
+                viewModel.requestedPoolIdForDownloader = nil
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .didImportTagsAndPoolsData)) { _ in
             Task {
                 await followedTagsVM.checkAllFollowedTags()
@@ -256,6 +275,17 @@ struct MainBrowserView: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.purple, in: Capsule())
+                        }
+                    }
+                }
+
+                NavigationLink(value: SidebarDestination.poolDownloader) {
+                    HStack {
+                        Label("Pool Downloader", systemImage: "list.number")
+                        Spacer()
+                        if poolDownloaderVM.isRunning {
+                            ProgressView()
+                                .controlSize(.mini)
                         }
                     }
                 }

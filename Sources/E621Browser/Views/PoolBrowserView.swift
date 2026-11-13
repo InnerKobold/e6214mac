@@ -188,7 +188,7 @@ struct PoolCardView: View {
             Button {
                 onMassDownloadPool()
             } label: {
-                Label("Mass Download Entire Pool", systemImage: "arrow.down.to.line")
+                Label("Download Pool in Sequential Order…", systemImage: "list.number")
             }
 
             Button {
@@ -577,12 +577,12 @@ struct PoolBrowserView: View {
                 Button {
                     sendPoolToMassDownloader(pool)
                 } label: {
-                    Label("Download Pool", systemImage: "arrow.down.to.line")
+                    Label("Download Pool", systemImage: "list.number")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
-                .help("Download all pages in this pool via Mass Downloader")
+                .help("Download all pages in sequential numerical order into a folder named after this pool")
             }
         }
         .padding(.horizontal, 14)
@@ -629,10 +629,6 @@ struct PoolBrowserView: View {
     }
 
     private func sendPoolToMassDownloader(_ pool: E621Pool) {
-        massDownloaderVM.tagQuery = "pool:\(pool.id)"
-        massDownloaderVM.ratingFilter = .all
-        massDownloaderVM.sortOrder = .oldest
-        massDownloaderVM.maxPostsLimit = 0 // No limit so the entire pool downloads
-        browserVM.sidebarSelection = .massDownloader
+        browserVM.openPoolInDownloader(pool)
     }
 }

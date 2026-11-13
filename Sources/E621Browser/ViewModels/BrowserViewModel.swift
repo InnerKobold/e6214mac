@@ -10,6 +10,7 @@ enum SidebarDestination: Hashable {
     case followedTags
     case pools
     case followedPools
+    case poolDownloader
     case massDownloader
     case savedSearch(String)
 }
@@ -47,6 +48,8 @@ final class BrowserViewModel: ObservableObject {
     @Published var requestedTagToFollow: String? = nil
     @Published var requestedPoolToFollow: E621Pool? = nil
     @Published var requestedPoolIdToFollow: Int? = nil
+    @Published var requestedPoolForDownloader: E621Pool? = nil
+    @Published var requestedPoolIdForDownloader: Int? = nil
 
     // Track in-flight favorite requests by post ID
     @Published var favoritingPostIds: Set<Int> = []
@@ -104,7 +107,7 @@ final class BrowserViewModel: ObservableObject {
         case .savedSearch(let query):
             searchText = query
             Task { await loadPosts(resetPage: true) }
-        case .followedTags, .pools, .followedPools, .massDownloader, .none:
+        case .followedTags, .pools, .followedPools, .poolDownloader, .massDownloader, .none:
             break
         }
     }
@@ -351,6 +354,20 @@ final class BrowserViewModel: ObservableObject {
     func openPoolInBrowser(_ poolId: Int) {
         requestedPoolIdToOpen = poolId
         sidebarSelection = .pools
+    }
+
+    func openPoolInDownloader(_ pool: E621Pool) {
+        requestedPoolForDownloader = pool
+        sidebarSelection = .poolDownloader
+    }
+
+    func openPoolIdInDownloader(_ poolId: Int) {
+        if let loaded = loadedPools[poolId] {
+            openPoolInDownloader(loaded)
+        } else {
+            requestedPoolIdForDownloader = poolId
+            sidebarSelection = .poolDownloader
+        }
     }
 
     func toggleFollowTag(_ tagQuery: String) {

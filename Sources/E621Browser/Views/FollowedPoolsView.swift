@@ -237,13 +237,13 @@ struct FollowedPoolsView: View {
                                 }
 
                                 Button {
-                                    massDownloaderVM.tagQuery = "pool:\(sub.poolId)"
-                                    massDownloaderVM.ratingFilter = .all
-                                    massDownloaderVM.sortOrder = .oldest
-                                    massDownloaderVM.maxPostsLimit = 0
-                                    browserVM.sidebarSelection = .massDownloader
+                                    if let loaded = followedPoolsVM.latestPoolsById[sub.poolId] {
+                                        browserVM.openPoolInDownloader(loaded)
+                                    } else {
+                                        browserVM.openPoolIdInDownloader(sub.poolId)
+                                    }
                                 } label: {
-                                    Label("Mass Download Entire Pool", systemImage: "arrow.down.to.line")
+                                    Label("Download Pool in Sequential Order…", systemImage: "list.number")
                                 }
 
                                 Divider()
@@ -469,6 +469,19 @@ struct FollowedPoolsView: View {
                     }
                     .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
                 }
+
+                Button {
+                    if let loaded = followedPoolsVM.latestPoolsById[subscription.poolId] {
+                        browserVM.openPoolInDownloader(loaded)
+                    } else {
+                        browserVM.openPoolIdInDownloader(subscription.poolId)
+                    }
+                } label: {
+                    Label("Download Pool", systemImage: "list.number")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
+                .help("Download all pages in sequential numerical order into a folder named after this pool")
 
                 Button {
                     browserVM.openPoolInBrowser(subscription.poolId)

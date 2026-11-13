@@ -350,6 +350,19 @@ struct PostDetailInspectorView: View {
                                 .liquidGlassCapsule(isActive: false, tint: isFollowingPool ? .pink : .purple)
                             }
                             .buttonStyle(.plain)
+
+                            Button {
+                                viewModel.openPoolIdInDownloader(poolId)
+                            } label: {
+                                Label("Download Pool", systemImage: "list.number")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.cyan)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .liquidGlassCapsule(isActive: false, tint: .cyan)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Open in Sequential Pool Downloader")
                         }
                     }
                 }
