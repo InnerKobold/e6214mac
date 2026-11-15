@@ -87,15 +87,13 @@ final class FollowedTagsViewModel: ObservableObject {
         guard !hasPerformedLaunchCheck else { return }
         hasPerformedLaunchCheck = true
 
-        // Advance baselinePostId to the highest post ID seen during the previous app launch
-        AppSettings.shared.advanceFollowedTagBaselinesForNewLaunch()
-
+        // Keep baselinePostId untouched across launches so new posts stay in the New Posts page until manually cleared
         guard !AppSettings.shared.followedTags.isEmpty else { return }
         await checkAllFollowedTags()
 
         let newCount = totalNewPostsCount
         if newCount > 0 {
-            browserVM.showToast("\(newCount) new upload\(newCount == 1 ? "" : "s") from your followed tags since last open!")
+            browserVM.showToast("\(newCount) new post\(newCount == 1 ? "" : "s") waiting in Followed Tags!")
         }
     }
 
@@ -135,15 +133,17 @@ final class FollowedTagsViewModel: ObservableObject {
             let newestFetchedId = sortedNewestFirst.first?.id
 
             if let baseline = updatedSub.baselinePostId {
-                let newUploads = sortedNewestFirst.filter { $0.id > baseline }
+                let clearedSet = Set(updatedSub.clearedPostIds)
+                let newUploads = sortedNewestFirst.filter { $0.id > baseline && !clearedSet.contains($0.id) }
                 newPostsBySubscriptionId[subscription.id] = newUploads
                 if let newestFetchedId {
                     updatedSub.latestObservedPostId = max(updatedSub.latestObservedPostId ?? baseline, newestFetchedId)
                 }
             } else {
-                // First time following this tag: set current newest post as baseline for future launches
+                // First time following this tag: set current newest post as baseline so future uploads appear in New Posts
                 updatedSub.baselinePostId = newestFetchedId
                 updatedSub.latestObservedPostId = newestFetchedId
+                updatedSub.clearedPostIds = []
                 newPostsBySubscriptionId[subscription.id] = []
             }
 
@@ -196,6 +196,7 @@ final class FollowedTagsViewModel: ObservableObject {
                 sub.baselinePostId = max(sub.baselinePostId ?? 0, latest)
                 sub.latestObservedPostId = sub.baselinePostId
             }
+            sub.clearedPostIds = []
             newPostsBySubscriptionId[targetId] = []
             AppSettings.shared.updateFollowedSubscription(sub)
         } else {
@@ -204,13 +205,28 @@ final class FollowedTagsViewModel: ObservableObject {
                     sub.baselinePostId = max(sub.baselinePostId ?? 0, latest)
                     sub.latestObservedPostId = sub.baselinePostId
                 }
+                sub.clearedPostIds = []
                 newPostsBySubscriptionId[sub.id] = []
                 AppSettings.shared.updateFollowedSubscription(sub)
             }
         }
     }
 
-    /// Rewinds the baseline for a subscription so its latest `count` uploads appear in "New Since Last Open".
+    func clearSinglePost(_ postId: Int) {
+        for var sub in AppSettings.shared.followedTags {
+            if var list = newPostsBySubscriptionId[sub.id],
+               list.contains(where: { $0.id == postId }) {
+                list.removeAll { $0.id == postId }
+                newPostsBySubscriptionId[sub.id] = list
+                if !sub.clearedPostIds.contains(postId) {
+                    sub.clearedPostIds.append(postId)
+                }
+                AppSettings.shared.updateFollowedSubscription(sub)
+            }
+        }
+    }
+
+    /// Rewinds the baseline for a subscription so its latest `count` uploads appear in "New Posts".
     func rewindBaselineToShowRecentAsNew(for subscriptionId: UUID, count: Int = 5) {
         guard var sub = AppSettings.shared.followedTags.first(where: { $0.id == subscriptionId }) else { return }
         let recent = recentPostsBySubscriptionId[subscriptionId] ?? []
@@ -220,6 +236,7 @@ final class FollowedTagsViewModel: ObservableObject {
         let newBaselineId = (count < recent.count) ? recent[targetIdx].id : (recent.last!.id - 1)
         sub.baselinePostId = newBaselineId
         sub.latestObservedPostId = recent.first?.id
+        sub.clearedPostIds = []
         newPostsBySubscriptionId[subscriptionId] = recent.filter { $0.id > newBaselineId }
         AppSettings.shared.updateFollowedSubscription(sub)
         feedFilter = .newOnly

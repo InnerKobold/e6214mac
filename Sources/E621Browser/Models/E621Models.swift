@@ -712,13 +712,19 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
     let id: UUID
     var query: String
     var addedAt: Date
-    /// Highest post ID already known as of the previous time the app was opened (or when marked seen).
-    /// Posts with `id > baselinePostId` are shown as new uploads since last open.
+    /// Highest post ID cleared by the user (or initial post ID when first followed).
+    /// Posts with `id > baselinePostId` (and not in `clearedPostIds`) remain in the New Posts page across launches until cleared.
     var baselinePostId: Int?
-    /// Highest post ID observed during the current app session. Rolled into `baselinePostId` on the next app launch.
+    /// Highest post ID observed during checks.
     var latestObservedPostId: Int?
+    /// Individual post IDs above `baselinePostId` that the user manually cleared without clearing the entire queue.
+    var clearedPostIds: [Int]
     var lastCheckedAt: Date?
     var previousSessionCheckedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id, query, addedAt, baselinePostId, latestObservedPostId, clearedPostIds, lastCheckedAt, previousSessionCheckedAt
+    }
 
     init(
         id: UUID = UUID(),
@@ -726,6 +732,7 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
         addedAt: Date = Date(),
         baselinePostId: Int? = nil,
         latestObservedPostId: Int? = nil,
+        clearedPostIds: [Int] = [],
         lastCheckedAt: Date? = nil,
         previousSessionCheckedAt: Date? = nil
     ) {
@@ -734,13 +741,26 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
         self.addedAt = addedAt
         self.baselinePostId = baselinePostId
         self.latestObservedPostId = latestObservedPostId
+        self.clearedPostIds = clearedPostIds
         self.lastCheckedAt = lastCheckedAt
         self.previousSessionCheckedAt = previousSessionCheckedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        self.query = (try? c.decodeIfPresent(String.self, forKey: .query)) ?? ""
+        self.addedAt = (try? c.decodeIfPresent(Date.self, forKey: .addedAt)) ?? Date()
+        self.baselinePostId = try? c.decodeIfPresent(Int.self, forKey: .baselinePostId)
+        self.latestObservedPostId = try? c.decodeIfPresent(Int.self, forKey: .latestObservedPostId)
+        self.clearedPostIds = (try? c.decodeIfPresent([Int].self, forKey: .clearedPostIds)) ?? []
+        self.lastCheckedAt = try? c.decodeIfPresent(Date.self, forKey: .lastCheckedAt)
+        self.previousSessionCheckedAt = try? c.decodeIfPresent(Date.self, forKey: .previousSessionCheckedAt)
     }
 }
 
 enum FollowedFeedFilter: String, CaseIterable, Identifiable {
-    case newOnly = "New Since Last Open"
+    case newOnly = "New Posts"
     case allRecent = "Recent Upload History"
 
     var id: String { rawValue }

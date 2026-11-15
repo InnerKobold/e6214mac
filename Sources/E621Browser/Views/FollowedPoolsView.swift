@@ -99,11 +99,14 @@ struct FollowedPoolsView: View {
                     Button {
                         followedPoolsVM.markPoolAsSeen(poolId: followedPoolsVM.selectedPoolId)
                     } label: {
-                        Label("Mark Seen", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.semibold))
+                        Label(
+                            followedPoolsVM.selectedPoolId == nil ? "Clear All New" : "Clear New Posts",
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(LiquidGlassButtonStyle(tint: .green))
-                    .help("Mark new pool pages as seen and advance baseline")
+                    .help("Clear new pool pages from the New Posts page")
                 }
 
                 Menu {
@@ -218,7 +221,7 @@ struct FollowedPoolsView: View {
                                     Button {
                                         followedPoolsVM.markPoolAsSeen(poolId: sub.poolId)
                                     } label: {
-                                        Label("Mark \"\(sub.formattedName)\" as Seen", systemImage: "checkmark.circle")
+                                        Label("Clear New Posts for \"\(sub.formattedName)\"", systemImage: "checkmark.circle")
                                     }
                                 }
 
@@ -273,7 +276,7 @@ struct FollowedPoolsView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: mode == .newOnly ? "sparkles" : "clock.arrow.circlepath")
                                     .font(.caption2)
-                                Text(mode == .newOnly ? "New Pages Since Last Open" : "Recent Pool Pages")
+                                Text(mode == .newOnly ? "New Posts" : "Recent Pool Pages")
                                     .font(.caption.weight(isSelected ? .semibold : .regular))
                                 if mode == .newOnly {
                                     let count = followedPoolsVM.selectedPoolId.map { followedPoolsVM.newCount(for: $0) } ?? followedPoolsVM.totalNewPagesCount
@@ -332,7 +335,7 @@ struct FollowedPoolsView: View {
                 ContentUnavailableView {
                     Label("No Followed Pools Yet", systemImage: "books.vertical")
                 } description: {
-                    Text("Search for a pool name above (or click \"Follow Pool\" on any pool in the Pool Browser) to automatically see newly added pages since the last time you opened the app.")
+                    Text("Search for a pool name above (or click \"Follow Pool\" on any pool in the Pool Browser). Newly added pages will stay here in the New Posts page across app launches until you clear them.")
                 } actions: {
                     Button {
                         browserVM.sidebarSelection = .pools
@@ -360,13 +363,13 @@ struct FollowedPoolsView: View {
             } else if followedPoolsVM.activePoolSections.isEmpty {
                 if followedPoolsVM.feedFilter == .newOnly {
                     ContentUnavailableView {
-                        Label("No New Pool Pages Since Last Launch", systemImage: "checkmark.seal.fill")
+                        Label("No Unread Pool Pages", systemImage: "checkmark.seal.fill")
                     } description: {
                         if let selectedId = followedPoolsVM.selectedPoolId,
                            let sub = settings.followedPools.first(where: { $0.poolId == selectedId }) {
-                            Text("No new pages have been added to \"\(sub.formattedName)\" since the last time you opened the app.")
+                            Text("All new pages for \"\(sub.formattedName)\" have been cleared. Any newly added pages will stay here until you clear them.")
                         } else {
-                            Text("No new pages have been added across your \(settings.followedPools.count) followed pool\(settings.followedPools.count == 1 ? "" : "s") since the last time you opened the app.")
+                            Text("All new pages across your \(settings.followedPools.count) followed pool\(settings.followedPools.count == 1 ? "" : "s") have been cleared. Any newly added pages will stay here until you clear them.")
                         }
                     } actions: {
                         HStack(spacing: 10) {
@@ -456,7 +459,7 @@ struct FollowedPoolsView: View {
                     Button {
                         followedPoolsVM.markPoolAsSeen(poolId: subscription.poolId)
                     } label: {
-                        Label("Mark Seen", systemImage: "checkmark.circle")
+                        Label("Clear New Posts", systemImage: "checkmark.circle")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(LiquidGlassButtonStyle(tint: .green))
@@ -526,14 +529,25 @@ struct FollowedPoolsView: View {
                         )
                         .overlay(alignment: .topLeading) {
                             if isNewPage {
-                                Text("NEW PAGE")
+                                Button {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        followedPoolsVM.clearSinglePoolPost(post.id, in: subscription.poolId)
+                                    }
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Text("NEW PAGE")
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 7.5, weight: .black))
+                                    }
                                     .font(.system(size: 9, weight: .heavy, design: .rounded))
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
                                     .background(Color.pink, in: Capsule())
-                                    .padding(6)
-                                    .allowsHitTesting(false)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(6)
+                                .help("Clear this page from New Posts")
                             }
                         }
 

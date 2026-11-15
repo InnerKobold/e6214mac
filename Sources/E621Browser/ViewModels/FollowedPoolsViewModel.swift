@@ -127,15 +127,13 @@ final class FollowedPoolsViewModel: ObservableObject {
         guard !hasPerformedLaunchCheck else { return }
         hasPerformedLaunchCheck = true
 
-        // Advance baselinePostIds to include pages observed during the previous app launch
-        AppSettings.shared.advanceFollowedPoolBaselinesForNewLaunch()
-
+        // Keep baselinePostIds untouched across launches so new pool pages stay in the New Posts page until manually cleared
         guard !AppSettings.shared.followedPools.isEmpty else { return }
         await checkAllFollowedPools()
 
         let newPages = totalNewPagesCount
         if newPages > 0 {
-            browserVM.showToast("\(newPages) new pool page\(newPages == 1 ? "" : "s") added since last launch!")
+            browserVM.showToast("\(newPages) new pool page\(newPages == 1 ? "" : "s") waiting in Followed Pools!")
         }
     }
 
@@ -330,7 +328,16 @@ final class FollowedPoolsViewModel: ObservableObject {
         }
     }
 
-    /// Rewinds the baseline for a followed pool so its last `count` pages appear in "New Since Last Open".
+    func clearSinglePoolPost(_ postId: Int, in poolId: Int) {
+        guard var sub = AppSettings.shared.followedPools.first(where: { $0.poolId == poolId }) else { return }
+        if !sub.baselinePostIds.contains(postId) {
+            sub.baselinePostIds.append(postId)
+        }
+        newPostsByPoolId[poolId]?.removeAll { $0.id == postId }
+        AppSettings.shared.updateFollowedPoolSubscription(sub)
+    }
+
+    /// Rewinds the baseline for a followed pool so its last `count` pages appear in "New Posts".
     func rewindPoolBaselineToShowLastPagesAsNew(for poolId: Int, count: Int = 4) {
         guard var sub = AppSettings.shared.followedPools.first(where: { $0.poolId == poolId }) else { return }
         let fullIds = latestPoolsById[poolId]?.postIds ?? sub.latestObservedPostIds

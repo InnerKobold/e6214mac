@@ -95,11 +95,14 @@ struct FollowedTagsView: View {
                     Button {
                         followedVM.markAsSeen(subscriptionId: followedVM.selectedSubscriptionId)
                     } label: {
-                        Label("Mark Seen", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.semibold))
+                        Label(
+                            followedVM.selectedSubscriptionId == nil ? "Clear All New" : "Clear New Posts",
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(LiquidGlassButtonStyle(tint: .green))
-                    .help("Mark new uploads as seen and advance baseline")
+                    .help("Clear new posts from the New Posts page")
                 }
 
                 Menu {
@@ -215,7 +218,7 @@ struct FollowedTagsView: View {
                                     Button {
                                         followedVM.markAsSeen(subscriptionId: sub.id)
                                     } label: {
-                                        Label("Mark \"\(sub.query)\" as Seen", systemImage: "checkmark.circle")
+                                        Label("Clear New Posts for \"\(sub.query)\"", systemImage: "checkmark.circle")
                                     }
                                 }
 
@@ -323,7 +326,7 @@ struct FollowedTagsView: View {
                 ContentUnavailableView {
                     Label("No Followed Tags Yet", systemImage: "bell.badge")
                 } description: {
-                    Text("Follow your favorite artists, characters, or tag combinations above (or from any tag menu in the inspector) to automatically see new uploads since the last time you opened the app.")
+                    Text("Follow your favorite artists, characters, or tag combinations above (or from any tag menu in the inspector). New uploads will stay here in the New Posts page across app launches until you clear them.")
                 }
                 .padding(28)
                 .liquidGlassPanel(cornerRadius: 20)
@@ -343,13 +346,13 @@ struct FollowedTagsView: View {
             } else if followedVM.displayedPosts.isEmpty {
                 if followedVM.feedFilter == .newOnly {
                     ContentUnavailableView {
-                        Label("All Caught Up!", systemImage: "checkmark.seal.fill")
+                        Label("No Unread New Posts", systemImage: "checkmark.seal.fill")
                     } description: {
                         if let selectedId = followedVM.selectedSubscriptionId,
                            let sub = settings.followedTags.first(where: { $0.id == selectedId }) {
-                            Text("No new posts have been uploaded for \"\(sub.query)\" since the last time you opened the app.")
+                            Text("All new uploads for \"\(sub.query)\" have been cleared. Any future uploads will stay here until you clear them.")
                         } else {
-                            Text("No new posts have been uploaded across your \(settings.followedTags.count) followed tag\(settings.followedTags.count == 1 ? "" : "s") since the last time you opened the app.")
+                            Text("All new uploads across your \(settings.followedTags.count) followed tag\(settings.followedTags.count == 1 ? "" : "s") have been cleared. Any future uploads will stay here until you clear them.")
                         }
                     } actions: {
                         HStack(spacing: 10) {
@@ -420,14 +423,25 @@ struct FollowedTagsView: View {
                                 )
                                 .overlay(alignment: .topLeading) {
                                     if isNewPost {
-                                        Text("NEW")
+                                        Button {
+                                            withAnimation(.snappy(duration: 0.18)) {
+                                                followedVM.clearSinglePost(post.id)
+                                            }
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                Text("NEW")
+                                                Image(systemName: "xmark")
+                                                    .font(.system(size: 7.5, weight: .black))
+                                            }
                                             .font(.system(size: 9, weight: .heavy, design: .rounded))
                                             .foregroundStyle(.white)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2.5)
                                             .background(Color.pink, in: Capsule())
-                                            .padding(6)
-                                            .allowsHitTesting(false)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .padding(6)
+                                        .help("Clear this post from New Posts")
                                     }
                                 }
 
