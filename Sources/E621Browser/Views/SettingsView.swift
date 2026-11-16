@@ -138,6 +138,27 @@ struct SettingsView: View {
 
                 Toggle("Autoplay animated GIFs in thumbnails while browsing", isOn: $settings.autoplayGifsInThumbnails)
             }
+
+            Section {
+                Toggle("Show Menu Bar Icon with Unread Badge", isOn: $settings.showMenuBarItem)
+
+                Toggle("Continuously Monitor Followed Tags & Pools in Background", isOn: $settings.enableBackgroundMonitoring)
+
+                if settings.enableBackgroundMonitoring {
+                    Picker("Background Check Interval", selection: $settings.backgroundCheckIntervalMinutes) {
+                        Text("Every 5 minutes").tag(5)
+                        Text("Every 15 minutes (Battery Saver Default)").tag(15)
+                        Text("Every 30 minutes").tag(30)
+                        Text("Every 60 minutes").tag(60)
+                    }
+                }
+            } header: {
+                Text("Menu Bar & Background Monitoring")
+            } footer: {
+                Text("Uses macOS coalesced timers with 25% tolerance, pauses automatically during system sleep, and doubles the check interval in Low Power Mode to preserve battery life.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

@@ -6,8 +6,8 @@ struct MainBrowserView: View {
     @StateObject private var massDownloaderVM = MassDownloaderViewModel()
     @StateObject private var poolDownloaderVM = PoolDownloaderViewModel()
     @StateObject private var poolBrowserVM = PoolBrowserViewModel()
-    @StateObject private var followedTagsVM = FollowedTagsViewModel()
-    @StateObject private var followedPoolsVM = FollowedPoolsViewModel()
+    @ObservedObject private var followedTagsVM = FollowedTagsViewModel.shared
+    @ObservedObject private var followedPoolsVM = FollowedPoolsViewModel.shared
     @ViewState private var showInspector: Bool = true
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -155,9 +155,11 @@ struct MainBrowserView: View {
         }
         .task {
             PostQuickLookManager.shared.browserViewModel = viewModel
+            BackgroundMonitorManager.shared.configure(browserVM: viewModel)
             await viewModel.ensureInitialLoad()
             await followedTagsVM.performStartupCheckIfNeeded(browserVM: viewModel)
             await followedPoolsVM.performStartupCheckIfNeeded(browserVM: viewModel)
+            BackgroundMonitorManager.shared.updateBadgeAndMenu()
         }
         .onChange(of: viewModel.requestedPoolIdToOpen) { _, poolId in
             if let poolId {

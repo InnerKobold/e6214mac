@@ -4,6 +4,8 @@ import Combine
 
 @MainActor
 final class FollowedTagsViewModel: ObservableObject {
+    static let shared = FollowedTagsViewModel()
+
     @Published var newTagInput: String = ""
     @Published var selectedSubscriptionId: UUID? = nil // nil = All Followed Tags
     @Published var feedFilter: FollowedFeedFilter = .newOnly

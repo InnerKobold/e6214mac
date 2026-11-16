@@ -132,6 +132,24 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var showMenuBarItem: Bool {
+        didSet {
+            defaults.set(showMenuBarItem, forKey: "e621_show_menu_bar_item")
+        }
+    }
+
+    @Published var enableBackgroundMonitoring: Bool {
+        didSet {
+            defaults.set(enableBackgroundMonitoring, forKey: "e621_enable_background_monitoring")
+        }
+    }
+
+    @Published var backgroundCheckIntervalMinutes: Int {
+        didSet {
+            defaults.set(backgroundCheckIntervalMinutes, forKey: "e621_background_check_interval_minutes")
+        }
+    }
+
     var hasCredentials: Bool {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -271,6 +289,18 @@ final class AppSettings: ObservableObject {
         } else {
             self.followedPools = []
         }
+        if defaults.object(forKey: "e621_show_menu_bar_item") != nil {
+            self.showMenuBarItem = defaults.bool(forKey: "e621_show_menu_bar_item")
+        } else {
+            self.showMenuBarItem = true
+        }
+        if defaults.object(forKey: "e621_enable_background_monitoring") != nil {
+            self.enableBackgroundMonitoring = defaults.bool(forKey: "e621_enable_background_monitoring")
+        } else {
+            self.enableBackgroundMonitoring = true
+        }
+        let savedInterval = defaults.integer(forKey: "e621_background_check_interval_minutes")
+        self.backgroundCheckIntervalMinutes = savedInterval > 0 ? savedInterval : 15
         self.apiKey = ""
         self.apiKey = loadAPIKeyFromKeychain()
     }

@@ -4,6 +4,8 @@ import Combine
 
 @MainActor
 final class FollowedPoolsViewModel: ObservableObject {
+    static let shared = FollowedPoolsViewModel()
+
     @Published var poolSearchText: String = ""
     @Published var poolSearchResults: [E621Pool] = []
     @Published var isSearchingPools: Bool = false

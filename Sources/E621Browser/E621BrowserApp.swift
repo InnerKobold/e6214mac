@@ -39,11 +39,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let iconImage = NSImage(contentsOf: icnsURL) {
             NSApp.applicationIconImage = iconImage
         }
+        _ = BackgroundMonitorManager.shared
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        // Keep running in the menu bar when background monitoring and the menu bar item are enabled
+        if AppSettings.shared.showMenuBarItem && AppSettings.shared.enableBackgroundMonitoring {
+            return false
+        }
+        return true
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            BackgroundMonitorManager.shared.activateMainWindow()
+        }
+        return true
     }
 }
 
