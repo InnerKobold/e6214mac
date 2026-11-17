@@ -153,6 +153,7 @@ struct MainBrowserView: View {
                 }
             })
         }
+        .background(MainWindowAccessor())
         .task {
             PostQuickLookManager.shared.browserViewModel = viewModel
             BackgroundMonitorManager.shared.configure(browserVM: viewModel)

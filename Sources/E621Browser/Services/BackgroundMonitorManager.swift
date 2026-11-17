@@ -3,6 +3,64 @@ import AppKit
 import SwiftUI
 import Combine
 
+/// Window delegate proxy that intercepts window close (red X button or ⌘W) so the window hides (`orderOut`)
+/// instead of letting SwiftUI tear down the `WindowGroup` scene while running in the background.
+@MainActor
+private final class MainWindowCloseInterceptorDelegate: NSObject, NSWindowDelegate {
+    weak var originalDelegate: NSWindowDelegate?
+
+    init(originalDelegate: NSWindowDelegate?) {
+        self.originalDelegate = originalDelegate
+        super.init()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if AppSettings.shared.showMenuBarItem || AppSettings.shared.enableBackgroundMonitoring {
+            sender.orderOut(nil)
+            return false
+        }
+        return originalDelegate?.windowShouldClose?(sender) ?? true
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        if super.responds(to: aSelector) {
+            return true
+        }
+        return originalDelegate?.responds(to: aSelector) ?? false
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if let orig = originalDelegate, orig.responds(to: aSelector) {
+            return orig
+        }
+        return super.forwardingTarget(for: aSelector)
+    }
+}
+
+/// Embedded inside `MainBrowserView` so the main `NSWindow` is registered as soon as it mounts.
+struct MainWindowAccessor: NSViewRepresentable {
+    func makeNSView(context: Context) -> MainWindowTrackingNSView {
+        MainWindowTrackingNSView()
+    }
+
+    func updateNSView(_ nsView: MainWindowTrackingNSView, context: Context) {
+        if let window = nsView.window {
+            BackgroundMonitorManager.shared.registerMainWindow(window)
+        }
+    }
+}
+
+final class MainWindowTrackingNSView: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window = self.window {
+            Task { @MainActor in
+                BackgroundMonitorManager.shared.registerMainWindow(window)
+            }
+        }
+    }
+}
+
 @MainActor
 final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate {
     static let shared = BackgroundMonitorManager()
@@ -11,7 +69,8 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
     @Published private(set) var lastBackgroundCheckDate: Date? = nil
 
     weak var browserViewModel: BrowserViewModel?
-    weak var mainWindow: NSWindow?
+    private(set) var mainWindow: NSWindow?
+    private var windowDelegateProxy: MainWindowCloseInterceptorDelegate?
 
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
@@ -37,6 +96,12 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         rescheduleTimer()
     }
 
+    func registerMainWindow(_ window: NSWindow) {
+        guard window.level == .normal && window.styleMask.contains(.titled) else { return }
+        mainWindow = window
+        installWindowCloseInterceptor(on: window)
+    }
+
     func captureMainWindowIfNeeded() {
         if let existing = mainWindow {
             installWindowCloseInterceptor(on: existing)
@@ -53,6 +118,25 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
 
     private func installWindowCloseInterceptor(on window: NSWindow) {
         window.isReleasedWhenClosed = false
+        if !(window.delegate is MainWindowCloseInterceptorDelegate) {
+            let proxy = MainWindowCloseInterceptorDelegate(originalDelegate: window.delegate)
+            windowDelegateProxy = proxy
+            window.delegate = proxy
+        }
+        if let closeButton = window.standardWindowButton(.closeButton) {
+            closeButton.target = self
+            closeButton.action = #selector(handleMainWindowCloseButton(_:))
+        }
+    }
+
+    @objc private func handleMainWindowCloseButton(_ sender: Any?) {
+        guard let win = mainWindow else { return }
+        if AppSettings.shared.showMenuBarItem || AppSettings.shared.enableBackgroundMonitoring {
+            win.orderOut(nil)
+        } else {
+            win.close()
+            NSApp.terminate(nil)
+        }
     }
 
     // MARK: - Reactive Subscriptions
@@ -558,21 +642,26 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
 
     @objc func activateMainWindow() {
         NSApp.setActivationPolicy(.regular)
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         NSApp.activate(ignoringOtherApps: true)
 
         captureMainWindowIfNeeded()
         if let win = mainWindow {
+            installWindowCloseInterceptor(on: win)
             if win.isMiniaturized {
                 win.deminiaturize(nil)
             }
+            win.orderFrontRegardless()
             win.makeKeyAndOrderFront(nil)
             return
         }
 
-        for window in NSApp.windows where window.level == .normal {
+        for window in NSApp.windows where window.level == .normal && window.styleMask.contains(.titled) {
+            installWindowCloseInterceptor(on: window)
             if window.isMiniaturized {
                 window.deminiaturize(nil)
             }
+            window.orderFrontRegardless()
             window.makeKeyAndOrderFront(nil)
             mainWindow = window
             return

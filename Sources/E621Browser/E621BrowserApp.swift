@@ -44,17 +44,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running in the menu bar when background monitoring and the menu bar item are enabled
-        if AppSettings.shared.showMenuBarItem && AppSettings.shared.enableBackgroundMonitoring {
+        // Keep running in the menu bar when background monitoring or the menu bar item is enabled
+        if AppSettings.shared.showMenuBarItem || AppSettings.shared.enableBackgroundMonitoring {
             return false
         }
         return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            BackgroundMonitorManager.shared.activateMainWindow()
-        }
+        // Always restore and focus the main browser window when clicking the Dock icon
+        // (`flag` can be true even when hidden because NSStatusBarWindow counts as a visible window).
+        BackgroundMonitorManager.shared.activateMainWindow()
         return true
     }
 }
