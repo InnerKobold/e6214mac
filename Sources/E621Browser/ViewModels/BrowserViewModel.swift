@@ -428,10 +428,11 @@ final class BrowserViewModel: ObservableObject {
                 let savePanel = NSSavePanel()
                 savePanel.nameFieldStringValue = post.suggestedFilename
                 savePanel.canCreateDirectories = true
-                savePanel.directoryURL = AppSettings.shared.downloadDirectoryURL
+                savePanel.directoryURL = AppSettings.shared.lastSaveAsDirectoryURL
                 let response = savePanel.runModal()
-                if response == .OK {
-                    destinationURL = savePanel.url
+                if response == .OK, let chosenURL = savePanel.url {
+                    AppSettings.shared.lastSaveAsDirectoryPath = chosenURL.deletingLastPathComponent().path
+                    destinationURL = chosenURL
                 } else {
                     return
                 }

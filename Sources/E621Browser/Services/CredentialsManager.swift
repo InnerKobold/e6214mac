@@ -84,6 +84,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var lastSaveAsDirectoryPath: String {
+        didSet {
+            defaults.set(lastSaveAsDirectoryPath, forKey: "e621_last_save_as_dir")
+        }
+    }
+
     @Published var filenamePreset: FilenameFormatPreset {
         didSet {
             defaults.set(filenamePreset.rawValue, forKey: "e621_filename_preset")
@@ -175,6 +181,17 @@ final class AppSettings: ObservableObject {
             ?? URL(fileURLWithPath: NSHomeDirectory())
     }
 
+    var lastSaveAsDirectoryURL: URL {
+        if !lastSaveAsDirectoryPath.isEmpty {
+            let expanded = (lastSaveAsDirectoryPath as NSString).expandingTildeInPath
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue {
+                return URL(fileURLWithPath: expanded)
+            }
+        }
+        return downloadDirectoryURL
+    }
+
     func formattedFilename(for post: E621Post) -> String {
         post.formattedFilename(preset: filenamePreset, customTemplate: customFilenameTemplate)
     }
@@ -248,6 +265,7 @@ final class AppSettings: ObservableObject {
         }
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? "~/Downloads"
         self.downloadDirectoryPath = defaults.string(forKey: "e621_download_dir") ?? defaultDownloads
+        self.lastSaveAsDirectoryPath = defaults.string(forKey: "e621_last_save_as_dir") ?? ""
 
         if let rawPreset = defaults.string(forKey: "e621_filename_preset"),
            let parsedPreset = FilenameFormatPreset(rawValue: rawPreset) {
