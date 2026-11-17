@@ -8,6 +8,7 @@ struct MainBrowserView: View {
     @StateObject private var poolBrowserVM = PoolBrowserViewModel()
     @ObservedObject private var followedTagsVM = FollowedTagsViewModel.shared
     @ObservedObject private var followedPoolsVM = FollowedPoolsViewModel.shared
+    @ObservedObject private var monitor = BackgroundMonitorManager.shared
     @ViewState private var showInspector: Bool = true
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -127,6 +128,61 @@ struct MainBrowserView: View {
                 }
                 .keyboardShortcut("r", modifiers: [.command])
                 .help("Refresh current page (⌘R)")
+
+                Menu {
+                    Button {
+                        monitor.openFollowedTagsFromMenuBar()
+                    } label: {
+                        Label(
+                            monitor.newTagPostsBadgeCount == 1
+                                ? "Followed Tags: 1 New Post Available"
+                                : "Followed Tags: \(monitor.newTagPostsBadgeCount) New Posts Available",
+                            systemImage: monitor.newTagPostsBadgeCount > 0 ? "bell.badge.fill" : "bell"
+                        )
+                    }
+
+                    Button {
+                        monitor.openFollowedPoolsFromMenuBar()
+                    } label: {
+                        Label(
+                            monitor.newPoolPagesBadgeCount == 1
+                                ? "Followed Pools: 1 New Pool Page Available"
+                                : "Followed Pools: \(monitor.newPoolPagesBadgeCount) New Pool Pages Available",
+                            systemImage: monitor.newPoolPagesBadgeCount > 0 ? "book.pages.fill" : "books.vertical"
+                        )
+                    }
+
+                    Divider()
+
+                    Button {
+                        monitor.checkNowFromMenuBar()
+                    } label: {
+                        Label(
+                            monitor.isBackgroundChecking ? "Checking Now…" : "Check Followed Tags & Pools Now",
+                            systemImage: "arrow.clockwise"
+                        )
+                    }
+                    .disabled(monitor.isBackgroundChecking)
+
+                    if monitor.totalBadgeCount > 0 {
+                        Button {
+                            monitor.clearAllNewFromMenuBar()
+                        } label: {
+                            Label("Clear All New Posts & Pool Pages (\(monitor.totalBadgeCount))", systemImage: "checkmark.circle")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: monitor.totalBadgeCount > 0 ? "pawprint.circle.fill" : "pawprint.fill")
+                            .foregroundStyle(monitor.totalBadgeCount > 0 ? .pink : .primary)
+                        if monitor.totalBadgeCount > 0 {
+                            Text("\(monitor.totalBadgeCount)")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.pink)
+                        }
+                    }
+                }
+                .help("Followed Tags & Pools Updates (\(monitor.newTagPostsBadgeCount) tag posts, \(monitor.newPoolPagesBadgeCount) pool pages)")
 
                 Button {
                     viewModel.showSettingsSheet = true

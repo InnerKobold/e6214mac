@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct E621BrowserApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var viewModel = BrowserViewModel()
+    @ObservedObject private var monitor = BackgroundMonitorManager.shared
 
     var body: some Scene {
         WindowGroup("e621 Browser") {
@@ -71,6 +72,37 @@ struct E621BrowserApp: App {
         }
         .defaultSize(width: 1280, height: 820)
         .commands {
+            CommandMenu(monitor.totalBadgeCount > 0 ? "Updates (\(monitor.totalBadgeCount))" : "Updates") {
+                Button(
+                    monitor.newTagPostsBadgeCount == 1
+                        ? "Followed Tags: 1 New Post Available"
+                        : "Followed Tags: \(monitor.newTagPostsBadgeCount) New Posts Available"
+                ) {
+                    monitor.openFollowedTagsFromMenuBar()
+                }
+
+                Button(
+                    monitor.newPoolPagesBadgeCount == 1
+                        ? "Followed Pools: 1 New Pool Page Available"
+                        : "Followed Pools: \(monitor.newPoolPagesBadgeCount) New Pool Pages Available"
+                ) {
+                    monitor.openFollowedPoolsFromMenuBar()
+                }
+
+                Divider()
+
+                Button(monitor.isBackgroundChecking ? "Checking for Updates…" : "Check Followed Tags & Pools Now") {
+                    monitor.checkNowFromMenuBar()
+                }
+                .disabled(monitor.isBackgroundChecking)
+
+                if monitor.totalBadgeCount > 0 {
+                    Button("Clear All New Posts & Pool Pages (\(monitor.totalBadgeCount))") {
+                        monitor.clearAllNewFromMenuBar()
+                    }
+                }
+            }
+
             CommandMenu("Post") {
                 Button(
                     PostQuickLookManager.shared.isShowingQuickLook ? "Close Quick Look" : "Quick Look Hovered Post"

@@ -67,6 +67,12 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
 
     @Published private(set) var isBackgroundChecking: Bool = false
     @Published private(set) var lastBackgroundCheckDate: Date? = nil
+    @Published private(set) var newTagPostsBadgeCount: Int = 0
+    @Published private(set) var newPoolPagesBadgeCount: Int = 0
+
+    var totalBadgeCount: Int {
+        newTagPostsBadgeCount + newPoolPagesBadgeCount
+    }
 
     weak var browserViewModel: BrowserViewModel?
     private(set) var mainWindow: NSWindow?
@@ -320,8 +326,12 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         if AppSettings.shared.showMenuBarItem {
             if statusItem == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                item.isVisible = true
+                item.behavior = []
                 item.menu = statusMenu
                 statusItem = item
+            } else {
+                statusItem?.isVisible = true
             }
             updateBadgeAndMenu()
         } else {
@@ -337,69 +347,48 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         let poolCount = newPoolPagesCount
         let total = tagCount + poolCount
 
+        newTagPostsBadgeCount = tagCount
+        newPoolPagesBadgeCount = poolCount
+
         // Update Dock icon badge as well
         NSApp.dockTile.badgeLabel = total > 0 ? "\(total)" : nil
 
         if let button = statusItem?.button {
-            button.image = makeMenuBarIcon(hasUnread: total > 0)
-            button.imagePosition = total > 0 ? .imageLeading : .imageOnly
+            let symbolName = total > 0 ? "pawprint.circle.fill" : "pawprint.fill"
+            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+            if let icon = NSImage(systemSymbolName: symbolName, accessibilityDescription: "e621 Browser")?.withSymbolConfiguration(config) {
+                icon.isTemplate = true
+                button.image = icon
+            }
+            button.imagePosition = .imageLeading
 
             if total > 0 {
-                let badgeString = " \(total)"
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold),
-                    .foregroundColor: NSColor.labelColor
-                ]
-                button.attributedTitle = NSAttributedString(string: badgeString, attributes: attrs)
+                let badgeAttr = NSMutableAttributedString(
+                    string: " ●",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .black),
+                        .foregroundColor: NSColor.systemPink
+                    ]
+                )
+                badgeAttr.append(
+                    NSAttributedString(
+                        string: " \(total)",
+                        attributes: [
+                            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold),
+                            .foregroundColor: NSColor.labelColor
+                        ]
+                    )
+                )
+                button.attributedTitle = badgeAttr
                 button.toolTip = "e621 Browser — \(tagCount) new tag post\(tagCount == 1 ? "" : "s"), \(poolCount) new pool page\(poolCount == 1 ? "" : "s")"
             } else {
+                button.attributedTitle = NSAttributedString(string: "")
                 button.title = ""
                 button.toolTip = "e621 Browser — No new followed posts or pool pages"
             }
         }
 
         rebuildMenuItems()
-    }
-
-    private func makeMenuBarIcon(hasUnread: Bool) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
-            if let pawSymbol = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "e621 Browser")?.withSymbolConfiguration(config) {
-                let pawSize = pawSymbol.size
-                let pawOrigin = NSPoint(
-                    x: (rect.width - pawSize.width) / 2.0 - (hasUnread ? 1.0 : 0.0),
-                    y: (rect.height - pawSize.height) / 2.0
-                )
-                NSColor.labelColor.set()
-                pawSymbol.draw(
-                    in: NSRect(origin: pawOrigin, size: pawSize),
-                    from: .zero,
-                    operation: .sourceOver,
-                    fraction: 1.0
-                )
-            }
-
-            if hasUnread {
-                let dotSize: CGFloat = 6.5
-                let dotRect = NSRect(
-                    x: rect.maxX - dotSize - 0.5,
-                    y: rect.maxY - dotSize - 1.0,
-                    width: dotSize,
-                    height: dotSize
-                )
-                NSColor.windowBackgroundColor.setFill()
-                NSBezierPath(ovalIn: dotRect.insetBy(dx: -1.1, dy: -1.1)).fill()
-
-                NSColor.systemPink.setFill()
-                NSBezierPath(ovalIn: dotRect).fill()
-            }
-            return true
-        }
-        // When unread is false, template image adapts automatically to light/dark menu bar;
-        // when unread is true, we draw labelColor + vibrant systemPink badge dot.
-        image.isTemplate = !hasUnread
-        return image
     }
 
     // MARK: - NSMenu Construction & Actions
@@ -599,7 +588,7 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
 
     // MARK: - Menu Actions
 
-    @objc private func openFollowedTagsFromMenuBar() {
+    @objc func openFollowedTagsFromMenuBar() {
         activateMainWindow()
         let tagsVM = FollowedTagsViewModel.shared
         tagsVM.selectedSubscriptionId = nil
@@ -607,7 +596,7 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         browserViewModel?.sidebarSelection = .followedTags
     }
 
-    @objc private func openFollowedPoolsFromMenuBar() {
+    @objc func openFollowedPoolsFromMenuBar() {
         activateMainWindow()
         let poolsVM = FollowedPoolsViewModel.shared
         poolsVM.selectedPoolId = nil
@@ -615,13 +604,13 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         browserViewModel?.sidebarSelection = .followedPools
     }
 
-    @objc private func checkNowFromMenuBar() {
+    @objc func checkNowFromMenuBar() {
         Task {
             await performBackgroundCheck(isManual: true)
         }
     }
 
-    @objc private func clearAllNewFromMenuBar() {
+    @objc func clearAllNewFromMenuBar() {
         FollowedTagsViewModel.shared.markAsSeen(subscriptionId: nil)
         FollowedPoolsViewModel.shared.markPoolAsSeen(poolId: nil)
         updateBadgeAndMenu()
