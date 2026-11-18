@@ -113,6 +113,13 @@ struct PostsResponse: Decodable {
     }
 
     init(from decoder: Decoder) throws {
+        // New v2 API returns a top-level array `[E621Post]`
+        if let singleValue = try? decoder.singleValueContainer(),
+           let rawArray = try? singleValue.decode([LossyDecodableElement<E621Post>].self) {
+            self.posts = rawArray.compactMap(\.value)
+            return
+        }
+        // Legacy v1 API returns `{"posts": [E621Post]}`
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rawElements = try container.decode([LossyDecodableElement<E621Post>].self, forKey: .posts)
         self.posts = rawElements.compactMap(\.value)
@@ -121,6 +128,86 @@ struct PostsResponse: Decodable {
 
 struct SinglePostResponse: Decodable {
     let post: E621Post
+
+    enum CodingKeys: String, CodingKey {
+        case post
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.container(keyedBy: CodingKeys.self),
+           let wrapped = try? container.decode(E621Post.self, forKey: .post) {
+            self.post = wrapped
+            return
+        }
+        let singleValue = try decoder.singleValueContainer()
+        self.post = try singleValue.decode(E621Post.self)
+    }
+}
+
+// MARK: - V2 Nested Helper Containers
+
+private struct V2PostFilesContainer: Codable, Hashable {
+    struct Meta: Codable, Hashable {
+        let md5: String?
+        let ext: String?
+        let size: Int?
+        let duration: Double?
+        let hasSample: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case md5, ext, size, duration
+            case hasSample = "has_sample"
+        }
+    }
+
+    struct Original: Codable, Hashable {
+        let width: Int?
+        let height: Int?
+        let url: String?
+    }
+
+    struct ImageVariant: Codable, Hashable {
+        let width: Int?
+        let height: Int?
+        let url: String?
+        let jpg: String?
+        let webp: String?
+
+        var bestURL: String? {
+            jpg ?? webp ?? url
+        }
+    }
+
+    let meta: Meta?
+    let original: Original?
+    let preview: ImageVariant?
+    let sample: ImageVariant?
+    let video: SampleAlternates?
+}
+
+private struct V2PostStatsContainer: Codable, Hashable {
+    let score: PostScore?
+    let favCount: Int?
+    let isFavorited: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case score
+        case favCount = "fav_count"
+        case isFavorited = "is_favorited"
+    }
+}
+
+private struct V2PostHasContainer: Codable, Hashable {
+    let parent: Bool?
+    let children: Bool?
+    let activeChildren: Bool?
+    let notes: Bool?
+    let sample: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case parent, children, notes, sample
+        case activeChildren = "active_children"
+    }
 }
 
 // MARK: - Post Model
@@ -142,6 +229,7 @@ struct E621Post: Codable, Identifiable, Hashable {
     let sources: [String]
     let description: String
     let duration: Double?
+    let uploaderName: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -150,27 +238,81 @@ struct E621Post: Codable, Identifiable, Hashable {
         case file, preview, sample, score, tags, rating
         case favCount = "fav_count"
         case isFavorited = "is_favorited"
+        case uploaderName = "uploader_name"
         case relationships, pools, sources, description, duration
+    }
+
+    private enum V2DecodingKeys: String, CodingKey {
+        case files, stats, has
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let v2c = try decoder.container(keyedBy: V2DecodingKeys.self)
         self.id = try c.decode(Int.self, forKey: .id)
         self.createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
         self.updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
-        self.file = (try? c.decodeIfPresent(PostFile.self, forKey: .file)) ?? PostFile()
-        self.preview = (try? c.decodeIfPresent(PostPreview.self, forKey: .preview)) ?? PostPreview()
-        self.sample = (try? c.decodeIfPresent(PostSample.self, forKey: .sample)) ?? PostSample()
-        self.score = (try? c.decodeIfPresent(PostScore.self, forKey: .score)) ?? PostScore()
+        self.uploaderName = try? c.decodeIfPresent(String.self, forKey: .uploaderName)
+
+        let v2Files = try? v2c.decodeIfPresent(V2PostFilesContainer.self, forKey: .files)
+        let v2Stats = try? v2c.decodeIfPresent(V2PostStatsContainer.self, forKey: .stats)
+        let v2Has = try? v2c.decodeIfPresent(V2PostHasContainer.self, forKey: .has)
+
+        if let v2Files {
+            self.file = PostFile(
+                width: v2Files.original?.width ?? 0,
+                height: v2Files.original?.height ?? 0,
+                ext: v2Files.meta?.ext,
+                size: v2Files.meta?.size,
+                md5: v2Files.meta?.md5,
+                url: v2Files.original?.url
+            )
+            self.preview = PostPreview(
+                width: v2Files.preview?.width ?? 0,
+                height: v2Files.preview?.height ?? 0,
+                url: v2Files.preview?.bestURL
+            )
+            self.sample = PostSample(
+                has: v2Files.meta?.hasSample ?? v2Has?.sample ?? (v2Files.sample?.bestURL != nil),
+                width: v2Files.sample?.width,
+                height: v2Files.sample?.height,
+                url: v2Files.sample?.bestURL,
+                alternates: v2Files.video
+            )
+            self.duration = v2Files.meta?.duration ?? (try? c.decodeIfPresent(Double.self, forKey: .duration))
+        } else {
+            self.file = (try? c.decodeIfPresent(PostFile.self, forKey: .file)) ?? PostFile()
+            self.preview = (try? c.decodeIfPresent(PostPreview.self, forKey: .preview)) ?? PostPreview()
+            self.sample = (try? c.decodeIfPresent(PostSample.self, forKey: .sample)) ?? PostSample()
+            self.duration = try? c.decodeIfPresent(Double.self, forKey: .duration)
+        }
+
+        if let v2Stats {
+            self.score = v2Stats.score ?? (try? c.decodeIfPresent(PostScore.self, forKey: .score)) ?? PostScore()
+            self.favCount = v2Stats.favCount ?? (try? c.decodeIfPresent(Int.self, forKey: .favCount)) ?? 0
+            self.isFavorited = v2Stats.isFavorited ?? (try? c.decodeIfPresent(Bool.self, forKey: .isFavorited)) ?? false
+        } else {
+            self.score = (try? c.decodeIfPresent(PostScore.self, forKey: .score)) ?? PostScore()
+            self.favCount = (try? c.decodeIfPresent(Int.self, forKey: .favCount)) ?? 0
+            self.isFavorited = (try? c.decodeIfPresent(Bool.self, forKey: .isFavorited)) ?? false
+        }
+
         self.tags = (try? c.decodeIfPresent(PostTags.self, forKey: .tags)) ?? PostTags()
         self.rating = (try? c.decodeIfPresent(String.self, forKey: .rating)) ?? "e"
-        self.favCount = (try? c.decodeIfPresent(Int.self, forKey: .favCount)) ?? 0
-        self.isFavorited = (try? c.decodeIfPresent(Bool.self, forKey: .isFavorited)) ?? false
-        self.relationships = (try? c.decodeIfPresent(PostRelationships.self, forKey: .relationships)) ?? PostRelationships()
+
+        var parsedRel = (try? c.decodeIfPresent(PostRelationships.self, forKey: .relationships)) ?? PostRelationships()
+        if let v2Has {
+            parsedRel = PostRelationships(
+                parentId: parsedRel.parentId,
+                hasChildren: parsedRel.hasChildren || (v2Has.children == true) || !parsedRel.children.isEmpty,
+                hasActiveChildren: parsedRel.hasActiveChildren || (v2Has.activeChildren == true),
+                children: parsedRel.children
+            )
+        }
+        self.relationships = parsedRel
         self.pools = (try? c.decodeIfPresent([Int].self, forKey: .pools)) ?? []
         self.sources = (try? c.decodeIfPresent([String].self, forKey: .sources)) ?? []
         self.description = (try? c.decodeIfPresent(String.self, forKey: .description)) ?? ""
-        self.duration = try? c.decodeIfPresent(Double.self, forKey: .duration)
     }
 
     static func == (lhs: E621Post, rhs: E621Post) -> Bool {
@@ -273,13 +415,13 @@ struct E621Post: Codable, Identifiable, Hashable {
         }
         if let alternates = sample.alternates {
             if let variant = alternates.variants?["mp4"],
-               let urlStr = variant.urls?.compactMap({ $0 }).first,
+               let urlStr = variant.primaryURLString,
                let url = URL(string: urlStr) {
                 return url
             }
             for key in ["720p", "480p", "original"] {
                 if let sampleAlt = alternates.samples?[key],
-                   let urlStr = sampleAlt.urls?.compactMap({ $0 }).first(where: { $0.hasSuffix(".mp4") }),
+                   let urlStr = sampleAlt.allURLStrings.first(where: { $0.hasSuffix(".mp4") }),
                    let url = URL(string: urlStr) {
                     return url
                 }
@@ -293,7 +435,7 @@ struct E621Post: Codable, Identifiable, Hashable {
         if let alternates = sample.alternates {
             for key in ["480p", "720p"] {
                 if let sampleAlt = alternates.samples?[key],
-                   let urlStr = sampleAlt.urls?.compactMap({ $0 }).first,
+                   let urlStr = sampleAlt.primaryURLString,
                    let url = URL(string: urlStr) {
                     return url
                 }
@@ -304,10 +446,16 @@ struct E621Post: Codable, Identifiable, Hashable {
 
     var artistSummary: String {
         let artists = tags.artist.filter { $0 != "conditional_dnp" && $0 != "sound_warning" }
-        if artists.isEmpty {
-            return "Unknown Artist"
+        if !artists.isEmpty {
+            return artists.joined(separator: ", ")
         }
-        return artists.joined(separator: ", ")
+        if !tags.contributor.isEmpty {
+            return tags.contributor.joined(separator: ", ")
+        }
+        if let uploader = uploaderName, !uploader.isEmpty {
+            return uploader
+        }
+        return "Unknown Artist"
     }
 
     var formattedFileSize: String {
@@ -433,6 +581,7 @@ struct PostSample: Codable, Hashable {
 
 struct SampleAlternates: Codable, Hashable {
     let has: Bool?
+    let original: AlternateMediaItem?
     let samples: [String: AlternateMediaItem]?
     let variants: [String: AlternateMediaItem]?
 }
@@ -443,7 +592,28 @@ struct AlternateMediaItem: Codable, Hashable {
     let size: Int?
     let width: Int?
     let height: Int?
+    let url: String?
     let urls: [String?]?
+
+    var primaryURLString: String? {
+        if let url, !url.isEmpty {
+            return url
+        }
+        return urls?.compactMap({ $0 }).first(where: { !$0.isEmpty })
+    }
+
+    var allURLStrings: [String] {
+        var result: [String] = []
+        if let url, !url.isEmpty {
+            result.append(url)
+        }
+        if let urls {
+            for u in urls.compactMap({ $0 }) where !u.isEmpty && !result.contains(u) {
+                result.append(u)
+            }
+        }
+        return result
+    }
 }
 
 struct PostScore: Codable, Hashable {
@@ -468,6 +638,7 @@ struct PostScore: Codable, Hashable {
 struct PostTags: Codable, Hashable {
     let general: [String]
     let artist: [String]
+    let contributor: [String]
     let copyright: [String]
     let character: [String]
     let species: [String]
@@ -475,9 +646,14 @@ struct PostTags: Codable, Hashable {
     let meta: [String]
     let lore: [String]
 
+    enum CodingKeys: String, CodingKey {
+        case general, artist, contributor, copyright, character, species, invalid, meta, lore
+    }
+
     init(
         general: [String] = [],
         artist: [String] = [],
+        contributor: [String] = [],
         copyright: [String] = [],
         character: [String] = [],
         species: [String] = [],
@@ -487,6 +663,7 @@ struct PostTags: Codable, Hashable {
     ) {
         self.general = general
         self.artist = artist
+        self.contributor = contributor
         self.copyright = copyright
         self.character = character
         self.species = species
@@ -496,9 +673,25 @@ struct PostTags: Codable, Hashable {
     }
 
     init(from decoder: Decoder) throws {
+        // Handle v2 `mode=basic` where `tags` is a flat `[String]` array
+        if let single = try? decoder.singleValueContainer(),
+           let flatTags = try? single.decode([String].self) {
+            self.general = flatTags
+            self.artist = []
+            self.contributor = []
+            self.copyright = []
+            self.character = []
+            self.species = []
+            self.invalid = []
+            self.meta = []
+            self.lore = []
+            return
+        }
+
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.general = (try? c.decodeIfPresent([String].self, forKey: .general)) ?? []
         self.artist = (try? c.decodeIfPresent([String].self, forKey: .artist)) ?? []
+        self.contributor = (try? c.decodeIfPresent([String].self, forKey: .contributor)) ?? []
         self.copyright = (try? c.decodeIfPresent([String].self, forKey: .copyright)) ?? []
         self.character = (try? c.decodeIfPresent([String].self, forKey: .character)) ?? []
         self.species = (try? c.decodeIfPresent([String].self, forKey: .species)) ?? []
@@ -510,6 +703,7 @@ struct PostTags: Codable, Hashable {
     var categorizedList: [(category: TagCategory, tags: [String])] {
         var result: [(TagCategory, [String])] = []
         if !artist.isEmpty { result.append((.artist, artist)) }
+        if !contributor.isEmpty { result.append((.contributor, contributor)) }
         if !copyright.isEmpty { result.append((.copyright, copyright)) }
         if !character.isEmpty { result.append((.character, character)) }
         if !species.isEmpty { result.append((.species, species)) }
@@ -522,6 +716,7 @@ struct PostTags: Codable, Hashable {
 
 enum TagCategory: String, CaseIterable, Identifiable {
     case artist = "Artist"
+    case contributor = "Contributor"
     case copyright = "Copyright"
     case character = "Character"
     case species = "Species"
@@ -534,6 +729,7 @@ enum TagCategory: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .artist: return Color(red: 0.95, green: 0.65, blue: 0.25)
+        case .contributor: return Color(red: 0.85, green: 0.55, blue: 0.35)
         case .copyright: return Color(red: 0.78, green: 0.42, blue: 0.95)
         case .character: return Color(red: 0.25, green: 0.82, blue: 0.45)
         case .species: return Color(red: 0.92, green: 0.38, blue: 0.35)

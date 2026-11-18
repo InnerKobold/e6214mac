@@ -147,7 +147,8 @@ actor E621APIClient {
     func fetchPosts(tags: String, page: Int = 1, limit: Int = 75) async throws -> [E621Post] {
         var queryItems = [
             URLQueryItem(name: "limit", value: String(min(max(limit, 1), 320))),
-            URLQueryItem(name: "page", value: String(max(page, 1)))
+            URLQueryItem(name: "page", value: String(max(page, 1))),
+            URLQueryItem(name: "mode", value: "extended")
         ]
         let trimmedTags = tags.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedTags.isEmpty {
@@ -166,7 +167,10 @@ actor E621APIClient {
     }
 
     func fetchPost(id: Int) async throws -> E621Post {
-        let request = try makeRequest(path: "/posts/\(id).json")
+        let request = try makeRequest(
+            path: "/posts/\(id).json",
+            queryItems: [URLQueryItem(name: "mode", value: "extended")]
+        )
         let (data, _) = try await performData(for: request)
         do {
             let decoded = try JSONDecoder().decode(SinglePostResponse.self, from: data)
@@ -293,7 +297,14 @@ actor E621APIClient {
         guard settings.hasCredentials else {
             throw E621APIError.missingCredentials
         }
-        let request = try makeRequest(path: "/favorites.json", queryItems: [URLQueryItem(name: "limit", value: "1")], requireAuth: true)
+        let request = try makeRequest(
+            path: "/favorites.json",
+            queryItems: [
+                URLQueryItem(name: "limit", value: "1"),
+                URLQueryItem(name: "mode", value: "extended")
+            ],
+            requireAuth: true
+        )
         let (data, _) = try await performData(for: request)
         let decoded = try? JSONDecoder().decode(PostsResponse.self, from: data)
         return decoded?.posts.count ?? 1
