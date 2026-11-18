@@ -675,53 +675,65 @@ struct MainBrowserView: View {
             } else if viewModel.layoutMode == .gallery {
                 PostGalleryView(viewModel: viewModel, showInspector: $showInspector)
             } else {
-                ScrollView {
-                    if let error = viewModel.errorMessage {
-                        HStack {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text(error)
-                                .font(.caption)
-                            Spacer()
-                            Button("Dismiss") {
-                                viewModel.errorMessage = nil
-                            }
-                            .font(.caption)
-                        }
-                        .padding(10)
-                        .liquidGlassPanel(cornerRadius: 10, tint: .orange, tintOpacity: 0.12)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 10)
-                    }
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("postsGridTop")
 
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: viewModel.thumbnailSize, maximum: viewModel.thumbnailSize + 50), spacing: 16)],
-                        spacing: 16
-                    ) {
-                        ForEach(viewModel.posts) { post in
-                            PostThumbnailCard(
-                                post: post,
-                                isSelected: viewModel.selectedPost?.id == post.id,
-                                isFavoriting: viewModel.favoritingPostIds.contains(post.id),
-                                onSelect: {
-                                    viewModel.selectedPost = post
-                                    if !showInspector {
-                                        showInspector = true
-                                    }
-                                },
-                                onToggleFavorite: {
-                                    viewModel.toggleFavorite(for: post)
-                                },
-                                onQuickDownload: {
-                                    viewModel.downloadPost(post, promptForLocation: false)
-                                },
-                                onSaveAs: {
-                                    viewModel.downloadPost(post, promptForLocation: true)
+                        if let error = viewModel.errorMessage {
+                            HStack {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(error)
+                                    .font(.caption)
+                                Spacer()
+                                Button("Dismiss") {
+                                    viewModel.errorMessage = nil
                                 }
-                            )
+                                .font(.caption)
+                            }
+                            .padding(10)
+                            .liquidGlassPanel(cornerRadius: 10, tint: .orange, tintOpacity: 0.12)
+                            .padding(.horizontal, 24)
+                            .padding(.top, 10)
                         }
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: viewModel.thumbnailSize, maximum: viewModel.thumbnailSize + 50), spacing: 16)],
+                            spacing: 16
+                        ) {
+                            ForEach(viewModel.posts) { post in
+                                PostThumbnailCard(
+                                    post: post,
+                                    isSelected: viewModel.selectedPost?.id == post.id,
+                                    isFavoriting: viewModel.favoritingPostIds.contains(post.id),
+                                    onSelect: {
+                                        viewModel.selectedPost = post
+                                        if !showInspector {
+                                            showInspector = true
+                                        }
+                                    },
+                                    onToggleFavorite: {
+                                        viewModel.toggleFavorite(for: post)
+                                    },
+                                    onQuickDownload: {
+                                        viewModel.downloadPost(post, promptForLocation: false)
+                                    },
+                                    onSaveAs: {
+                                        viewModel.downloadPost(post, promptForLocation: true)
+                                    }
+                                )
+                            }
+                        }
+                        .padding(26)
                     }
-                    .padding(26)
+                    .onChange(of: viewModel.currentPage) { _, _ in
+                        scrollProxy.scrollTo("postsGridTop", anchor: .top)
+                    }
+                    .onChange(of: viewModel.posts.first?.id) { _, _ in
+                        scrollProxy.scrollTo("postsGridTop", anchor: .top)
+                    }
                 }
             }
         }

@@ -270,32 +270,44 @@ struct PoolBrowserView: View {
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 55), spacing: 16)],
-                        spacing: 16
-                    ) {
-                        ForEach(poolVM.pools) { pool in
-                            PoolCardView(
-                                pool: pool,
-                                coverPost: poolVM.coverPostsByPoolId[pool.id],
-                                isFollowed: AppSettings.shared.isFollowingPool(pool.id),
-                                onOpenPool: {
-                                    poolVM.openPool(pool)
-                                },
-                                onToggleFollowPool: {
-                                    browserVM.toggleFollowPool(pool)
-                                },
-                                onMassDownloadPool: {
-                                    sendPoolToMassDownloader(pool)
-                                },
-                                onSearchPoolInGrid: {
-                                    browserVM.searchForTag("pool:\(pool.id)")
-                                }
-                            )
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("poolDirectoryTop")
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 55), spacing: 16)],
+                            spacing: 16
+                        ) {
+                            ForEach(poolVM.pools) { pool in
+                                PoolCardView(
+                                    pool: pool,
+                                    coverPost: poolVM.coverPostsByPoolId[pool.id],
+                                    isFollowed: AppSettings.shared.isFollowingPool(pool.id),
+                                    onOpenPool: {
+                                        poolVM.openPool(pool)
+                                    },
+                                    onToggleFollowPool: {
+                                        browserVM.toggleFollowPool(pool)
+                                    },
+                                    onMassDownloadPool: {
+                                        sendPoolToMassDownloader(pool)
+                                    },
+                                    onSearchPoolInGrid: {
+                                        browserVM.searchForTag("pool:\(pool.id)")
+                                    }
+                                )
+                            }
                         }
+                        .padding(24)
                     }
-                    .padding(24)
+                    .onChange(of: poolVM.currentPage) { _, _ in
+                        scrollProxy.scrollTo("poolDirectoryTop", anchor: .top)
+                    }
+                    .onChange(of: poolVM.pools.first?.id) { _, _ in
+                        scrollProxy.scrollTo("poolDirectoryTop", anchor: .top)
+                    }
                 }
             }
         }
@@ -467,42 +479,54 @@ struct PoolBrowserView: View {
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
-                        spacing: 16
-                    ) {
-                        ForEach(Array(poolVM.activePoolPosts.enumerated()), id: \.element.id) { index, post in
-                            let pageNumber = (poolVM.activePoolPage - 1) * 75 + index + 1
-                            VStack(spacing: 4) {
-                                PostThumbnailCard(
-                                    post: post,
-                                    isSelected: browserVM.selectedPost?.id == post.id,
-                                    isFavoriting: browserVM.favoritingPostIds.contains(post.id),
-                                    onSelect: {
-                                        browserVM.selectedPost = post
-                                        if !showInspector {
-                                            showInspector = true
-                                        }
-                                    },
-                                    onToggleFavorite: {
-                                        browserVM.toggleFavorite(for: post)
-                                    },
-                                    onQuickDownload: {
-                                        browserVM.downloadPost(post, promptForLocation: false)
-                                    },
-                                    onSaveAs: {
-                                        browserVM.downloadPost(post, promptForLocation: true)
-                                    }
-                                )
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("activePoolReaderTop")
 
-                                Text("Page \(pageNumber) of \(pool.postIds.count)")
-                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
+                            spacing: 16
+                        ) {
+                            ForEach(Array(poolVM.activePoolPosts.enumerated()), id: \.element.id) { index, post in
+                                let pageNumber = (poolVM.activePoolPage - 1) * 75 + index + 1
+                                VStack(spacing: 4) {
+                                    PostThumbnailCard(
+                                        post: post,
+                                        isSelected: browserVM.selectedPost?.id == post.id,
+                                        isFavoriting: browserVM.favoritingPostIds.contains(post.id),
+                                        onSelect: {
+                                            browserVM.selectedPost = post
+                                            if !showInspector {
+                                                showInspector = true
+                                            }
+                                        },
+                                        onToggleFavorite: {
+                                            browserVM.toggleFavorite(for: post)
+                                        },
+                                        onQuickDownload: {
+                                            browserVM.downloadPost(post, promptForLocation: false)
+                                        },
+                                        onSaveAs: {
+                                            browserVM.downloadPost(post, promptForLocation: true)
+                                        }
+                                    )
+
+                                    Text("Page \(pageNumber) of \(pool.postIds.count)")
+                                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
+                        .padding(24)
                     }
-                    .padding(24)
+                    .onChange(of: poolVM.activePoolPage) { _, _ in
+                        scrollProxy.scrollTo("activePoolReaderTop", anchor: .top)
+                    }
+                    .onChange(of: poolVM.activePoolPosts.first?.id) { _, _ in
+                        scrollProxy.scrollTo("activePoolReaderTop", anchor: .top)
+                    }
                 }
             }
         }
