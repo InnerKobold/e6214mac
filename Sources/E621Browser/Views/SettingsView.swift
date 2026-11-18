@@ -142,6 +142,8 @@ struct SettingsView: View {
             Section {
                 Toggle("Show Menu Bar Icon with Unread Badge", isOn: $settings.showMenuBarItem)
 
+                Toggle("Show Unread New Posts & Pools Badge on Dock Icon", isOn: $settings.showDockBadge)
+
                 Toggle("Continuously Monitor Followed Tags & Pools in Background", isOn: $settings.enableBackgroundMonitoring)
 
                 if settings.enableBackgroundMonitoring {

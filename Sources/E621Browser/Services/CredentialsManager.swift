@@ -144,6 +144,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var showDockBadge: Bool {
+        didSet {
+            defaults.set(showDockBadge, forKey: "e621_show_dock_badge")
+        }
+    }
+
     @Published var enableBackgroundMonitoring: Bool {
         didSet {
             defaults.set(enableBackgroundMonitoring, forKey: "e621_enable_background_monitoring")
@@ -311,6 +317,11 @@ final class AppSettings: ObservableObject {
             self.showMenuBarItem = defaults.bool(forKey: "e621_show_menu_bar_item")
         } else {
             self.showMenuBarItem = true
+        }
+        if defaults.object(forKey: "e621_show_dock_badge") != nil {
+            self.showDockBadge = defaults.bool(forKey: "e621_show_dock_badge")
+        } else {
+            self.showDockBadge = true
         }
         if defaults.object(forKey: "e621_enable_background_monitoring") != nil {
             self.enableBackgroundMonitoring = defaults.bool(forKey: "e621_enable_background_monitoring")

@@ -182,6 +182,13 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
             }
             .store(in: &cancellables)
 
+        settings.$showDockBadge
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateBadgeAndMenu()
+            }
+            .store(in: &cancellables)
+
         settings.$enableBackgroundMonitoring
             .combineLatest(settings.$backgroundCheckIntervalMinutes)
             .receive(on: RunLoop.main)
@@ -350,8 +357,13 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         newTagPostsBadgeCount = tagCount
         newPoolPagesBadgeCount = poolCount
 
-        // Update Dock icon badge as well
-        NSApp.dockTile.badgeLabel = total > 0 ? "\(total)" : nil
+        // Update Dock icon badge when enabled in Settings
+        if AppSettings.shared.showDockBadge && total > 0 {
+            NSApp.dockTile.badgeLabel = "\(total)"
+        } else {
+            NSApp.dockTile.badgeLabel = nil
+        }
+        NSApp.dockTile.display()
 
         if let button = statusItem?.button {
             let symbolName = total > 0 ? "pawprint.circle.fill" : "pawprint.fill"
@@ -527,6 +539,15 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
         toggleMonitorItem.target = self
         toggleMonitorItem.state = AppSettings.shared.enableBackgroundMonitoring ? .on : .off
         scheduleSubmenu.addItem(toggleMonitorItem)
+
+        let toggleDockBadgeItem = NSMenuItem(
+            title: "Show Unread Badge on Dock Icon",
+            action: #selector(toggleDockBadgeFromMenu),
+            keyEquivalent: ""
+        )
+        toggleDockBadgeItem.target = self
+        toggleDockBadgeItem.state = AppSettings.shared.showDockBadge ? .on : .off
+        scheduleSubmenu.addItem(toggleDockBadgeItem)
         scheduleSubmenu.addItem(.separator())
 
         for mins in [5, 15, 30, 60] {
@@ -618,6 +639,10 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
 
     @objc private func toggleBackgroundMonitoringFromMenu() {
         AppSettings.shared.enableBackgroundMonitoring.toggle()
+    }
+
+    @objc private func toggleDockBadgeFromMenu() {
+        AppSettings.shared.showDockBadge.toggle()
     }
 
     @objc private func selectIntervalFromMenu(_ sender: NSMenuItem) {
