@@ -1,25 +1,54 @@
 # e621 Browser for macOS
 
-A native macOS application built with SwiftUI for browsing uploads on **e621.net** / **e926.net**, inspecting categorized tags, playing video/GIF posts, downloading media, and managing your account Favorites.
+A native macOS application built with SwiftUI & AppKit for browsing uploads on **e621.net** / **e926.net**, inspecting categorized tags, playing video/GIF posts, following tag & pool upload history in the background, batch-downloading pools and tag searches, and managing your account Favorites.
+
+---
+
+## Releases
+
+### Latest Release: **v1.7.5**
+- **GitHub Release Page**: [Release v1.7.5](https://github.com/InnerKobold/e6214mac/releases/tag/v1.7.5)
+- **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
+- **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.7.5
+- **e621 v2 API Support**: Updated the API client and models for e621's new v2 API format (`mode=extended` categorized tags including `Contributor`, top-level array/object JSON responses, nested `files` / `video` / `stats` / `has` containers).
+- **Continuous Background Monitoring & Menu Bar Status Item**:
+  - Low-power background monitor using kernel-coalesced timers (25% tolerance), automatic sleep/wake pausing, and Low Power Mode interval scaling.
+  - Native macOS Menu Bar icon (`NSStatusItem`), top-level `Updates` menu, and toolbar badge showing unread counts with 1-click navigation to **Followed Tags → New Posts** and **Followed Pools → New Posts**.
+  - Configurable setting to show or hide the unread badge on the macOS Dock icon.
+- **Persistent "New Posts" Queues for Followed Tags & Pools**: New uploads for followed tags and new pages in followed pools stay in the **New Posts** view across app launches until you explicitly clear them (individually, per tag/pool, or all at once).
+- **Dedicated Sequential Pool Downloader**: Downloads any pool's pages in strict numerical order (`001.ext`, `002.ext`, `003.ext`, …) into a folder automatically named after the pool.
+- **Hover + `Space` Quick Look**: Hover over any post thumbnail card and press `Space` to smoothly expand a Finder-style Quick Look preview for images, animated GIFs, and videos.
+- **Smooth Fullscreen Media Transitions**: Click images or GIFs in the right inspector tab to smoothly expand to fullscreen and collapse back on click or `Esc`, with auto-hiding HUD controls for fullscreen videos.
+- **Gallery View Mode**: Switch between Grid View and full-stage Gallery View with filmstrip navigation and slideshow playback.
+- **JSON Backup Export & Import**: Export and import your followed tags, followed pools, and saved tag searches (`.json`) with Merge or Replace modes.
+- **Quality-of-Life Improvements**:
+  - Automatic scroll-to-top when navigating between pages in post and pool grids.
+  - Persistent last-used folder location in the `Save As…` dialog across launches.
+
+---
 
 ## Features
 
-- **Native macOS Split-View Interface**: Sidebar navigation for **Browse Uploads**, **My Favorites** (`fav:<username>`), and **Saved Tag Searches**.
-- **Tag Search & Live Autocomplete**: Real-time tag autocomplete via `/tags/autocomplete.json` with post counts and category color-coding, plus quick filters for **Rating** (`Safe`, `Questionable`, `Explicit`, `Safe + Questionable`) and **Sort Order** (`Newest`, `Highest Score`, `Most Favorited`, `Random`, `Oldest`).
-- **One-Click Favoriting**: Add or remove posts from your e621 favorites (`POST /favorites.json` and `DELETE /favorites/{id}.json`) directly from thumbnail hover badges, the Post Inspector, or by pressing **`F`**.
+- **Native macOS Split-View Interface**: Sidebar navigation for **Browse Uploads**, **My Favorites** (`fav:<username>`), **Followed Tags**, **Pool Browser**, **Followed Pools**, **Pool Downloader**, **Mass Downloader**, and **Saved Tag Searches**.
+- **Tag Search & Live Autocomplete**: Real-time tag autocomplete via `/tags/autocomplete.json` with post counts and category color-coding, plus quick filters for **Rating** (`Safe`, `Questionable`, `Explicit`, `Safe + Questionable`) and **Sort Order** (`Newest`, `Hot`, `Highest Score`, `Most Favorited`, `Random`, `Oldest`).
+- **One-Click Favoriting**: Add or remove posts from your e621 favorites (`POST /favorites.json` and `DELETE /favorites/{id}.json`) directly from thumbnail hover badges, Quick Look, the Post Inspector, or by pressing **`F`**.
 - **Rich Post Inspector**:
-  - Zoomable high-resolution image viewer with Sample / Original toggle.
+  - Zoomable high-resolution image viewer with Sample / Original toggle and click-to-fullscreen animation.
   - Built-in playback for `.webm`, `.mp4`, and animated `.gif` uploads.
-  - Color-coded tag pills grouped by category (*Artist, Copyright, Character, Species, General, Lore, Meta*) with click actions to search, append (`+tag`), exclude (`-tag`), or bookmark.
+  - Color-coded tag pills grouped by category (*Artist, Contributor, Copyright, Character, Species, General, Lore, Meta*) with click actions to search, append (`+tag`), exclude (`-tag`), follow upload history, or bookmark.
   - Clickable Parent/Child post relationships and Pool links.
-- **Local Media Downloading**: Quick-save (`⌘S`) to your configured Downloads folder or `Save As…` (`⇧⌘S`) with automatic artist & post ID filenames.
+- **Local & Batch Media Downloading**:
+  - Quick-save (`⌘S`) to your configured Downloads folder or `Save As…` (`⇧⌘S`) with customizable filename templates (`{md5}`, `{id}`, `{artist}`, `{character}`, etc.).
+  - **Pool Downloader** for sequential `001.ext` page numbering inside `<Pool Name>` folders.
+  - **Mass Downloader** for batch-downloading any tag search query.
 - **Secure Credentials & Rate-Limited Client**: Stores your e621 API Key in the macOS Keychain, sends the required custom `User-Agent` header on all requests, and automatically throttles API calls to respect e621 rate limits.
 
-## Building & Running
+## Building & Running from Source
 
 ### Option 1: Build `.app` Bundle & Launch
 ```bash
-cd /Users/evanlands/.gemini/antigravity/scratch/E621Browser
 chmod +x build_app.sh
 ./build_app.sh
 open E621Browser.app
@@ -27,13 +56,12 @@ open E621Browser.app
 
 ### Option 2: Run via Swift Package Manager CLI
 ```bash
-cd /Users/evanlands/.gemini/antigravity/scratch/E621Browser
 swift run --disable-sandbox
 ```
 
 ### Option 3: Open in Xcode
 ```bash
-open /Users/evanlands/.gemini/antigravity/scratch/E621Browser/Package.swift
+open Package.swift
 ```
 
 ## Setting Up Your e621 API Key (For Favoriting)
