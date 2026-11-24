@@ -962,6 +962,45 @@ enum FollowedFeedFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum FollowedPoolFilenameStyle: String, CaseIterable, Identifiable, Codable {
+    case pageNumberOnly = "page_number"
+    case pageNumberAndPostId = "page_number_and_id"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .pageNumberOnly:
+            return "Page Number Only (Default) — 001.ext"
+        case .pageNumberAndPostId:
+            return "Page Number + Post ID — 001_123456.ext"
+        }
+    }
+
+    var samplePreview: String {
+        switch self {
+        case .pageNumberOnly:
+            return "001.png"
+        case .pageNumberAndPostId:
+            return "001_4829104.png"
+        }
+    }
+
+    func formatFilename(pageNumber: Int, totalPages: Int, postId: Int, fileExtension: String) -> String {
+        let digits = max(3, String(max(totalPages, pageNumber)).count)
+        let paddedPage = String(format: "%0*d", digits, pageNumber)
+        let cleanExt = fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).lowercased()
+        let ext = cleanExt.isEmpty ? "jpg" : cleanExt
+
+        switch self {
+        case .pageNumberOnly:
+            return "\(paddedPage).\(ext)"
+        case .pageNumberAndPostId:
+            return "\(paddedPage)_\(postId).\(ext)"
+        }
+    }
+}
+
 struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
     var id: Int { poolId }
     let poolId: Int
@@ -974,6 +1013,12 @@ struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
     /// Full list of post IDs observed in the pool during the current app session. Rolled into `baselinePostIds` on next launch.
     var latestObservedPostIds: [Int]
     var lastCheckedAt: Date?
+    /// Optional local folder path designated for quick-saving new pages from this pool in `000` page order.
+    var assignedFolderPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case poolId, poolName, category, addedAt, baselinePostIds, latestObservedPostIds, lastCheckedAt, assignedFolderPath
+    }
 
     init(
         poolId: Int,
@@ -982,7 +1027,8 @@ struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
         addedAt: Date = Date(),
         baselinePostIds: [Int] = [],
         latestObservedPostIds: [Int] = [],
-        lastCheckedAt: Date? = nil
+        lastCheckedAt: Date? = nil,
+        assignedFolderPath: String? = nil
     ) {
         self.poolId = poolId
         self.poolName = poolName
@@ -991,6 +1037,19 @@ struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
         self.baselinePostIds = baselinePostIds
         self.latestObservedPostIds = latestObservedPostIds
         self.lastCheckedAt = lastCheckedAt
+        self.assignedFolderPath = assignedFolderPath
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.poolId = try c.decode(Int.self, forKey: .poolId)
+        self.poolName = (try? c.decodeIfPresent(String.self, forKey: .poolName)) ?? "Pool #\(poolId)"
+        self.category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? "series"
+        self.addedAt = (try? c.decodeIfPresent(Date.self, forKey: .addedAt)) ?? Date()
+        self.baselinePostIds = (try? c.decodeIfPresent([Int].self, forKey: .baselinePostIds)) ?? []
+        self.latestObservedPostIds = (try? c.decodeIfPresent([Int].self, forKey: .latestObservedPostIds)) ?? []
+        self.lastCheckedAt = try? c.decodeIfPresent(Date.self, forKey: .lastCheckedAt)
+        self.assignedFolderPath = try? c.decodeIfPresent(String.self, forKey: .assignedFolderPath)
     }
 
     var formattedName: String {
@@ -999,6 +1058,19 @@ struct FollowedPoolSubscription: Codable, Identifiable, Hashable {
 
     var isSeries: Bool {
         category.lowercased() == "series"
+    }
+
+    var assignedFolderURL: URL? {
+        guard let raw = assignedFolderPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        let expanded = (raw as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: expanded)
+    }
+
+    var hasAssignedFolder: Bool {
+        assignedFolderURL != nil
     }
 }
 

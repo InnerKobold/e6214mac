@@ -138,6 +138,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var followedPoolFilenameStyle: FollowedPoolFilenameStyle {
+        didSet {
+            defaults.set(followedPoolFilenameStyle.rawValue, forKey: "e621_followed_pool_filename_style")
+        }
+    }
+
     @Published var showMenuBarItem: Bool {
         didSet {
             defaults.set(showMenuBarItem, forKey: "e621_show_menu_bar_item")
@@ -313,6 +319,12 @@ final class AppSettings: ObservableObject {
         } else {
             self.followedPools = []
         }
+        if let rawPoolNaming = defaults.string(forKey: "e621_followed_pool_filename_style"),
+           let parsedPoolNaming = FollowedPoolFilenameStyle(rawValue: rawPoolNaming) {
+            self.followedPoolFilenameStyle = parsedPoolNaming
+        } else {
+            self.followedPoolFilenameStyle = .pageNumberOnly
+        }
         if defaults.object(forKey: "e621_show_menu_bar_item") != nil {
             self.showMenuBarItem = defaults.bool(forKey: "e621_show_menu_bar_item")
         } else {
@@ -468,6 +480,41 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    func setAssignedFolder(path: String?, forPoolId poolId: Int) {
+        guard let idx = followedPools.firstIndex(where: { $0.poolId == poolId }) else { return }
+        var updated = followedPools[idx]
+        let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.assignedFolderPath = (trimmed?.isEmpty == false) ? trimmed : nil
+        followedPools[idx] = updated
+    }
+
+    @MainActor
+    @discardableResult
+    func promptAndAssignFolder(forPoolId poolId: Int) -> URL? {
+        guard let sub = followedPools.first(where: { $0.poolId == poolId }) else { return nil }
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select Folder for \"\(sub.formattedName)\""
+        openPanel.message = "Choose a destination folder on your Mac for quick-saving new pages from \"\(sub.formattedName)\"."
+        openPanel.prompt = "Assign Folder"
+        openPanel.canChooseDirectories = true
+        openPanel.canChooseFiles = false
+        openPanel.allowsMultipleSelection = false
+        openPanel.canCreateDirectories = true
+        if let currentFolder = sub.assignedFolderURL,
+           FileManager.default.fileExists(atPath: currentFolder.path) {
+            openPanel.directoryURL = currentFolder
+        } else {
+            openPanel.directoryURL = lastSaveAsDirectoryURL
+        }
+
+        guard openPanel.runModal() == .OK, let chosenURL = openPanel.url else {
+            return nil
+        }
+        lastSaveAsDirectoryPath = chosenURL.path
+        setAssignedFolder(path: chosenURL.path, forPoolId: poolId)
+        return chosenURL
+    }
+
     /// Called once when the app launches so that the pool pages observed during the previous app session
     /// become the baseline for detecting newly added pool pages since the app was last opened.
     func advanceFollowedPoolBaselinesForNewLaunch() {
@@ -577,6 +624,10 @@ final class AppSettings: ObservableObject {
                         combinedObserved.append(pid)
                     }
                     mergedPools[existingIdx].latestObservedPostIds = combinedObserved
+                    if mergedPools[existingIdx].assignedFolderPath == nil,
+                       let incomingFolder = incoming.assignedFolderPath {
+                        mergedPools[existingIdx].assignedFolderPath = incomingFolder
+                    }
                 } else {
                     mergedPools.append(incoming)
                 }

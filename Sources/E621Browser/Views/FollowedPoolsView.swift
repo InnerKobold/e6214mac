@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct FollowedPoolsView: View {
     @ObservedObject var followedPoolsVM: FollowedPoolsViewModel
@@ -108,6 +109,16 @@ struct FollowedPoolsView: View {
                     .buttonStyle(LiquidGlassButtonStyle(tint: .green))
                     .help("Clear new pool pages from the New Posts page")
                 }
+
+                Button {
+                    settings.selectedSettingsTab = 2
+                    browserVM.showSettingsSheet = true
+                } label: {
+                    Label("Pool Folders…", systemImage: "folder.fill.badge.gearshape")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .purple))
+                .help("Configure designated folders and 000 filename options for followed pools")
 
                 Menu {
                     Button {
@@ -229,6 +240,34 @@ struct FollowedPoolsView: View {
                                     followedPoolsVM.rewindPoolBaselineToShowLastPagesAsNew(for: sub.poolId, count: 4)
                                 } label: {
                                     Label("Show Last 4 Pages as New", systemImage: "clock.arrow.circlepath")
+                                }
+
+                                Divider()
+
+                                Button {
+                                    if let chosen = settings.promptAndAssignFolder(forPoolId: sub.poolId) {
+                                        browserVM.showToast("Assigned \"\(sub.formattedName)\" to \(chosen.lastPathComponent)")
+                                    }
+                                } label: {
+                                    Label(
+                                        sub.hasAssignedFolder ? "Reselect Designated Folder…" : "Assign Designated Folder…",
+                                        systemImage: "folder.badge.gearshape"
+                                    )
+                                }
+
+                                let poolPosts = (followedPoolsVM.feedFilter == .newOnly)
+                                    ? (followedPoolsVM.newPostsByPoolId[sub.poolId] ?? [])
+                                    : (followedPoolsVM.recentPostsByPoolId[sub.poolId] ?? [])
+                                if !poolPosts.isEmpty {
+                                    Button {
+                                        followedPoolsVM.quickSavePoolSection(
+                                            subscription: sub,
+                                            posts: poolPosts,
+                                            browserVM: browserVM
+                                        )
+                                    } label: {
+                                        Label("Quick Save \(poolPosts.count) Page\(poolPosts.count == 1 ? "" : "s") (000 Format)", systemImage: "arrow.down.doc.fill")
+                                    }
                                 }
 
                                 Divider()
@@ -424,6 +463,8 @@ struct FollowedPoolsView: View {
     private func poolUpdateSectionCard(subscription: FollowedPoolSubscription, posts: [E621Post]) -> some View {
         let newCount = followedPoolsVM.newCount(for: subscription.poolId)
         let totalPages = followedPoolsVM.latestPoolsById[subscription.poolId]?.postIds.count ?? subscription.latestObservedPostIds.count
+        let isSavingPool = followedPoolsVM.savingPoolIds.contains(subscription.poolId)
+        let savingProgress = followedPoolsVM.savingProgressByPoolId[subscription.poolId]
 
         return VStack(alignment: .leading, spacing: 14) {
             // Section Header for this Pool
@@ -432,7 +473,7 @@ struct FollowedPoolsView: View {
                     .font(.title3)
                     .foregroundStyle(.purple)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(subscription.formattedName)
                             .font(.headline.bold())
@@ -448,12 +489,101 @@ struct FollowedPoolsView: View {
                         }
                     }
 
-                    Text("Pool #\(subscription.poolId) • \(totalPages) total pages")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text("Pool #\(subscription.poolId) • \(totalPages) total pages")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+
+                        Menu {
+                            if let folderURL = subscription.assignedFolderURL {
+                                Button {
+                                    NSWorkspace.shared.open(folderURL)
+                                } label: {
+                                    Label("Open \"\(folderURL.lastPathComponent)\" in Finder", systemImage: "folder")
+                                }
+                            }
+
+                            Button {
+                                if let chosen = settings.promptAndAssignFolder(forPoolId: subscription.poolId) {
+                                    browserVM.showToast("Assigned \"\(subscription.formattedName)\" to \(chosen.lastPathComponent)")
+                                }
+                            } label: {
+                                Label(
+                                    subscription.hasAssignedFolder ? "Reselect Folder for This Pool…" : "Select Folder for This Pool…",
+                                    systemImage: "folder.badge.plus"
+                                )
+                            }
+
+                            Button {
+                                settings.selectedSettingsTab = 2
+                                browserVM.showSettingsSheet = true
+                            } label: {
+                                Label("Manage All Pool Folders & Filename Options…", systemImage: "gearshape")
+                            }
+
+                            if subscription.hasAssignedFolder {
+                                Divider()
+                                Button(role: .destructive) {
+                                    settings.setAssignedFolder(path: nil, forPoolId: subscription.poolId)
+                                } label: {
+                                    Label("Unassign Folder", systemImage: "trash")
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: subscription.hasAssignedFolder ? "folder.fill" : "folder.badge.plus")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(subscription.hasAssignedFolder ? .cyan : .orange)
+                                Text(
+                                    subscription.assignedFolderURL?.lastPathComponent ?? "Assign Folder…"
+                                )
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(subscription.hasAssignedFolder ? .cyan : .orange)
+                                .lineLimit(1)
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .liquidGlassCapsule(isActive: false, tint: subscription.hasAssignedFolder ? .cyan : .orange)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help(subscription.assignedFolderPath ?? "Click to assign a designated folder on your Mac for this pool")
+                    }
                 }
 
                 Spacer()
+
+                Button {
+                    followedPoolsVM.quickSavePoolSection(
+                        subscription: subscription,
+                        posts: posts,
+                        browserVM: browserVM
+                    )
+                } label: {
+                    if isSavingPool {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("Saving \(savingProgress ?? "")")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                        }
+                    } else {
+                        Label(
+                            followedPoolsVM.feedFilter == .newOnly
+                                ? "Quick Save New (\(posts.count))"
+                                : "Quick Save (\(posts.count))",
+                            systemImage: subscription.hasAssignedFolder ? "arrow.down.doc.fill" : "folder.badge.plus"
+                        )
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .blue, isProminent: subscription.hasAssignedFolder))
+                .disabled(isSavingPool)
+                .help(
+                    subscription.hasAssignedFolder
+                        ? "Quick save \(posts.count) page\(posts.count == 1 ? "" : "s") in 000 format to \(subscription.assignedFolderPath ?? "")"
+                        : "Select a designated folder for this pool and quick save \(posts.count) page\(posts.count == 1 ? "" : "s") in 000 format"
+                )
 
                 if newCount > 0 {
                     Button {
@@ -521,7 +651,11 @@ struct FollowedPoolsView: View {
                                 browserVM.toggleFavorite(for: post)
                             },
                             onQuickDownload: {
-                                browserVM.downloadPost(post, promptForLocation: false)
+                                followedPoolsVM.quickSaveSinglePoolPage(
+                                    post,
+                                    in: subscription,
+                                    browserVM: browserVM
+                                )
                             },
                             onSaveAs: {
                                 browserVM.downloadPost(post, promptForLocation: true)
@@ -552,9 +686,11 @@ struct FollowedPoolsView: View {
                         }
 
                         if let pageInfo {
-                            Text("Page \(pageInfo.page) of \(pageInfo.total)")
+                            let formattedName = followedPoolsVM.resolvedPageFilename(for: post, in: subscription.poolId, fallbackIndex: pageInfo.page)
+                            Text("Page \(pageInfo.page) of \(pageInfo.total) (\(formattedName))")
                                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(isNewPage ? .pink : .secondary)
+                                .lineLimit(1)
                         }
                     }
                 }

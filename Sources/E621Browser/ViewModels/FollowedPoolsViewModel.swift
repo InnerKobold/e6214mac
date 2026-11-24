@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AppKit
 import Combine
 
 @MainActor
@@ -20,6 +21,10 @@ final class FollowedPoolsViewModel: ObservableObject {
     @Published var latestPoolsById: [Int: E621Pool] = [:]
     @Published var newPostsByPoolId: [Int: [E621Post]] = [:]
     @Published var recentPostsByPoolId: [Int: [E621Post]] = [:]
+
+    // Track in-flight Quick Save operations per pool
+    @Published var savingPoolIds: Set<Int> = []
+    @Published var savingProgressByPoolId: [Int: String] = [:]
 
     private var searchTask: Task<Void, Never>?
     private var hasPerformedLaunchCheck: Bool = false
@@ -354,5 +359,127 @@ final class FollowedPoolsViewModel: ObservableObject {
         let recentPosts = recentPostsByPoolId[poolId] ?? []
         newPostsByPoolId[poolId] = recentPosts.filter { newIdsSet.contains($0.id) }
         feedFilter = .newOnly
+    }
+
+    // MARK: - Quick Save Pool Pages to Assigned Folder with 000 Page Numbering
+
+    func resolvedPageFilename(for post: E621Post, in poolId: Int, fallbackIndex: Int = 1) -> String {
+        let info = pagePosition(for: post.id, in: poolId)
+        let pageNumber = info?.page ?? fallbackIndex
+        let totalPages = info?.total ?? max(pageNumber, 1)
+        return AppSettings.shared.followedPoolFilenameStyle.formatFilename(
+            pageNumber: pageNumber,
+            totalPages: totalPages,
+            postId: post.id,
+            fileExtension: post.fileExtension
+        )
+    }
+
+    private func ensureAssignedFolderURL(for poolId: Int) -> URL? {
+        if let sub = AppSettings.shared.followedPools.first(where: { $0.poolId == poolId }),
+           let existingURL = sub.assignedFolderURL {
+            return existingURL
+        }
+        return AppSettings.shared.promptAndAssignFolder(forPoolId: poolId)
+    }
+
+    func quickSavePoolSection(
+        subscription: FollowedPoolSubscription,
+        posts: [E621Post],
+        browserVM: BrowserViewModel
+    ) {
+        guard !posts.isEmpty, !savingPoolIds.contains(subscription.poolId) else { return }
+
+        guard let folderURL = ensureAssignedFolderURL(for: subscription.poolId) else {
+            return
+        }
+
+        try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        savingPoolIds.insert(subscription.poolId)
+        savingProgressByPoolId[subscription.poolId] = "0/\(posts.count)"
+
+        // Precompute exact 000-formatted page filenames on MainActor before downloading concurrently
+        let itemsToDownload: [(post: E621Post, targetURL: URL)] = posts.enumerated().map { idx, post in
+            let filename = resolvedPageFilename(for: post, in: subscription.poolId, fallbackIndex: idx + 1)
+            return (post, folderURL.appendingPathComponent(filename))
+        }
+
+        Task {
+            defer {
+                savingPoolIds.remove(subscription.poolId)
+                savingProgressByPoolId.removeValue(forKey: subscription.poolId)
+            }
+
+            let total = itemsToDownload.count
+            var completed = 0
+            var savedCount = 0
+            let maxConcurrency = max(1, min(AppSettings.shared.maxConcurrentDownloads, 8))
+
+            await withTaskGroup(of: Bool.self) { group in
+                var nextIndex = 0
+
+                func enqueueNext() {
+                    guard nextIndex < itemsToDownload.count else { return }
+                    let item = itemsToDownload[nextIndex]
+                    nextIndex += 1
+
+                    group.addTask {
+                        guard let fileURL = item.post.resolvedFileURL else { return false }
+                        do {
+                            let data = try await E621APIClient.shared.downloadMediaData(from: fileURL)
+                            try data.write(to: item.targetURL, options: .atomic)
+                            return true
+                        } catch {
+                            return false
+                        }
+                    }
+                }
+
+                for _ in 0..<min(maxConcurrency, itemsToDownload.count) {
+                    enqueueNext()
+                }
+
+                while let didSave = await group.next() {
+                    completed += 1
+                    if didSave {
+                        savedCount += 1
+                    }
+                    self.savingProgressByPoolId[subscription.poolId] = "\(completed)/\(total)"
+                    enqueueNext()
+                }
+            }
+
+            let firstFile = itemsToDownload.first?.targetURL.lastPathComponent ?? ""
+            browserVM.showToast("Saved \(savedCount) page\(savedCount == 1 ? "" : "s") (\(firstFile)…) to \(folderURL.lastPathComponent)")
+        }
+    }
+
+    func quickSaveSinglePoolPage(
+        _ post: E621Post,
+        in subscription: FollowedPoolSubscription,
+        browserVM: BrowserViewModel
+    ) {
+        guard let fileURL = post.resolvedFileURL else {
+            browserVM.showToast("No downloadable file URL for post #\(post.id)")
+            return
+        }
+
+        guard let folderURL = ensureAssignedFolderURL(for: subscription.poolId) else {
+            return
+        }
+
+        try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let filename = resolvedPageFilename(for: post, in: subscription.poolId)
+        let targetURL = folderURL.appendingPathComponent(filename)
+
+        Task {
+            do {
+                let data = try await E621APIClient.shared.downloadMediaData(from: fileURL)
+                try data.write(to: targetURL, options: .atomic)
+                browserVM.showToast("Saved \(filename) to \(folderURL.lastPathComponent)")
+            } catch {
+                browserVM.showToast("Download failed: \(error.localizedDescription)")
+            }
+        }
     }
 }

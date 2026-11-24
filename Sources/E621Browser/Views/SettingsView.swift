@@ -32,11 +32,17 @@ struct SettingsView: View {
                     }
                     .tag(1)
 
+                poolFoldersTab
+                    .tabItem {
+                        Label("Pool Folders", systemImage: "folder.fill.badge.gearshape")
+                    }
+                    .tag(2)
+
                 dataBackupTab
                     .tabItem {
                         Label("Data & Backup", systemImage: "externaldrive.fill.badge.checkmark")
                     }
-                    .tag(2)
+                    .tag(3)
             }
             .padding(.top, 8)
 
@@ -52,7 +58,7 @@ struct SettingsView: View {
                 .padding(12)
             }
         }
-        .frame(width: 560, height: onDismiss != nil ? 500 : 460)
+        .frame(width: 600, height: onDismiss != nil ? 520 : 480)
     }
 
     // MARK: - Tab 1: Account & Browsing
@@ -256,7 +262,125 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: - Tab 3: Data & Backup
+    // MARK: - Tab 3: Pool Folders & Naming
+
+    private var poolFoldersTab: some View {
+        Form {
+            Section {
+                Picker("Filename Options", selection: $settings.followedPoolFilenameStyle) {
+                    ForEach(FollowedPoolFilenameStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+
+                HStack {
+                    Text("Example Page Filename:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(settings.followedPoolFilenameStyle.samplePreview)
+                        .font(.caption.monospaced().weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                }
+            } header: {
+                Text("Followed Pool Quick-Save Filename Format")
+            } footer: {
+                Text("New pool pages quick-saved from Followed Pools are named using their 3-digit zero-padded page number in the pool (001, 002, 003, …).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                if settings.followedPools.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No Followed Pools Yet")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Follow any pool in the Pool Browser or Followed Pools tab to assign it a designated folder on your Mac.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    ForEach(settings.followedPools) { sub in
+                        HStack(alignment: .center, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(sub.formattedName)
+                                        .font(.body.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text("#\(sub.poolId)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                if let folderPath = sub.assignedFolderPath, !folderPath.isEmpty {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "folder.fill")
+                                            .font(.caption2)
+                                            .foregroundStyle(.cyan)
+                                        Text(folderPath)
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                } else {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "folder.badge.questionmark")
+                                            .font(.caption2)
+                                            .foregroundStyle(.orange)
+                                        Text("No folder assigned")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+
+                            Spacer()
+
+                            if let folderURL = sub.assignedFolderURL,
+                               FileManager.default.fileExists(atPath: folderURL.path) {
+                                Button {
+                                    NSWorkspace.shared.open(folderURL)
+                                } label: {
+                                    Image(systemName: "folder")
+                                }
+                                .help("Open assigned folder in Finder")
+                            }
+
+                            Button(sub.hasAssignedFolder ? "Reselect Folder…" : "Select Folder…") {
+                                settings.promptAndAssignFolder(forPoolId: sub.poolId)
+                            }
+
+                            if sub.hasAssignedFolder {
+                                Button(role: .destructive) {
+                                    settings.setAssignedFolder(path: nil, forPoolId: sub.poolId)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Clear assigned folder")
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            } header: {
+                Text("Followed Pool Folder Assignments (\(settings.followedPools.count))")
+            } footer: {
+                Text("Assigning a folder lets you quick-save new pages from that pool with one click directly into its designated folder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: - Tab 4: Data & Backup
 
     private var dataBackupTab: some View {
         Form {
