@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AppKit
 import Combine
 
 @MainActor
@@ -16,6 +17,12 @@ final class FollowedTagsViewModel: ObservableObject {
 
     @Published var newPostsBySubscriptionId: [UUID: [E621Post]] = [:]
     @Published var recentPostsBySubscriptionId: [UUID: [E621Post]] = [:]
+
+    // Track in-flight batch Quick Save operations per tag section (or overall)
+    @Published var savingSubscriptionIds: Set<UUID> = []
+    @Published var savingProgressBySubscriptionId: [UUID: String] = [:]
+    @Published var isSavingAllDisplayed: Bool = false
+    @Published var savingAllProgressText: String? = nil
 
     // Tag Autocomplete for adding followed tags
     @Published var autocompleteSuggestions: [AutocompleteTag] = []
@@ -41,7 +48,10 @@ final class FollowedTagsViewModel: ObservableObject {
         newPostsBySubscriptionId[subscriptionId]?.count ?? 0
     }
 
-    func isPostNew(_ postId: Int) -> Bool {
+    func isPostNew(_ postId: Int, in subscriptionId: UUID? = nil) -> Bool {
+        if let subscriptionId {
+            return newPostsBySubscriptionId[subscriptionId]?.contains(where: { $0.id == postId }) == true
+        }
         for sub in subscriptions {
             if let list = newPostsBySubscriptionId[sub.id],
                list.contains(where: { $0.id == postId }) {
@@ -49,6 +59,23 @@ final class FollowedTagsViewModel: ObservableObject {
             }
         }
         return false
+    }
+
+    /// Subscriptions that should be displayed as distinct section cards in the current view (matching Followed Pools).
+    var activeTagSections: [(subscription: FollowedTagSubscription, posts: [E621Post])] {
+        let sourceMap = (feedFilter == .newOnly) ? newPostsBySubscriptionId : recentPostsBySubscriptionId
+        let targetSubs: [FollowedTagSubscription]
+        if let selectedId = selectedSubscriptionId {
+            targetSubs = subscriptions.filter { $0.id == selectedId }
+        } else {
+            targetSubs = subscriptions
+        }
+
+        return targetSubs.compactMap { sub in
+            let posts = sourceMap[sub.id] ?? []
+            guard !posts.isEmpty else { return nil }
+            return (sub, posts)
+        }
     }
 
     func matchedFollowedTags(for post: E621Post) -> [String] {
@@ -214,7 +241,21 @@ final class FollowedTagsViewModel: ObservableObject {
         }
     }
 
-    func clearSinglePost(_ postId: Int) {
+    func clearSinglePost(_ postId: Int, in subscriptionId: UUID? = nil) {
+        if let subscriptionId,
+           var sub = AppSettings.shared.followedTags.first(where: { $0.id == subscriptionId }) {
+            if var list = newPostsBySubscriptionId[sub.id],
+               list.contains(where: { $0.id == postId }) {
+                list.removeAll { $0.id == postId }
+                newPostsBySubscriptionId[sub.id] = list
+                if !sub.clearedPostIds.contains(postId) {
+                    sub.clearedPostIds.append(postId)
+                }
+                AppSettings.shared.updateFollowedSubscription(sub)
+            }
+            return
+        }
+
         for var sub in AppSettings.shared.followedTags {
             if var list = newPostsBySubscriptionId[sub.id],
                list.contains(where: { $0.id == postId }) {
@@ -226,6 +267,135 @@ final class FollowedTagsViewModel: ObservableObject {
                 AppSettings.shared.updateFollowedSubscription(sub)
             }
         }
+    }
+
+    // MARK: - Quick Save All Posts to Selected Folder
+
+    func promptForFolder(title: String, message: String) -> URL? {
+        let openPanel = NSOpenPanel()
+        openPanel.title = title
+        openPanel.message = message
+        openPanel.prompt = "Save All Here"
+        openPanel.canChooseDirectories = true
+        openPanel.canChooseFiles = false
+        openPanel.allowsMultipleSelection = false
+        openPanel.canCreateDirectories = true
+        openPanel.directoryURL = AppSettings.shared.lastSaveAsDirectoryURL
+
+        guard openPanel.runModal() == .OK, let folderURL = openPanel.url else {
+            return nil
+        }
+        AppSettings.shared.lastSaveAsDirectoryPath = folderURL.path
+        return folderURL
+    }
+
+    func quickSaveSectionToSelectedFolder(
+        subscription: FollowedTagSubscription,
+        posts: [E621Post],
+        browserVM: BrowserViewModel
+    ) {
+        guard !posts.isEmpty, !savingSubscriptionIds.contains(subscription.id) else { return }
+
+        guard let folderURL = promptForFolder(
+            title: "Quick Save All Posts for \"\(subscription.query)\"",
+            message: "Choose a destination folder to save \(posts.count) post\(posts.count == 1 ? "" : "s") from \"\(subscription.query)\"."
+        ) else {
+            return
+        }
+
+        savingSubscriptionIds.insert(subscription.id)
+        savingProgressBySubscriptionId[subscription.id] = "0/\(posts.count)"
+
+        Task {
+            defer {
+                savingSubscriptionIds.remove(subscription.id)
+                savingProgressBySubscriptionId.removeValue(forKey: subscription.id)
+            }
+
+            let savedCount = await batchDownloadPosts(posts, toFolder: folderURL) { completed, total in
+                self.savingProgressBySubscriptionId[subscription.id] = "\(completed)/\(total)"
+            }
+
+            browserVM.showToast("Saved \(savedCount) of \(posts.count) post\(posts.count == 1 ? "" : "s") for \"\(subscription.query)\" to \(folderURL.lastPathComponent)")
+        }
+    }
+
+    func quickSaveAllDisplayedToSelectedFolder(browserVM: BrowserViewModel) {
+        let posts = displayedPosts
+        guard !posts.isEmpty, !isSavingAllDisplayed else { return }
+
+        guard let folderURL = promptForFolder(
+            title: "Quick Save All Displayed Posts (\(posts.count))",
+            message: "Choose a destination folder to save \(posts.count) post\(posts.count == 1 ? "" : "s")."
+        ) else {
+            return
+        }
+
+        isSavingAllDisplayed = true
+        savingAllProgressText = "0/\(posts.count)"
+
+        Task {
+            defer {
+                isSavingAllDisplayed = false
+                savingAllProgressText = nil
+            }
+
+            let savedCount = await batchDownloadPosts(posts, toFolder: folderURL) { completed, total in
+                self.savingAllProgressText = "\(completed)/\(total)"
+            }
+
+            browserVM.showToast("Saved \(savedCount) of \(posts.count) post\(posts.count == 1 ? "" : "s") to \(folderURL.lastPathComponent)")
+        }
+    }
+
+    private func batchDownloadPosts(
+        _ posts: [E621Post],
+        toFolder folderURL: URL,
+        onProgress: @escaping @MainActor (Int, Int) -> Void
+    ) async -> Int {
+        try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let total = posts.count
+        var completed = 0
+        var savedSuccessCount = 0
+        let maxConcurrency = max(1, min(AppSettings.shared.maxConcurrentDownloads, 8))
+
+        await withTaskGroup(of: Bool.self) { group in
+            var nextIndex = 0
+
+            func enqueueNext() {
+                guard nextIndex < posts.count else { return }
+                let post = posts[nextIndex]
+                nextIndex += 1
+                let filename = post.suggestedFilename
+                let targetURL = folderURL.appendingPathComponent(filename)
+
+                group.addTask {
+                    guard let fileURL = post.resolvedFileURL else { return false }
+                    do {
+                        let data = try await E621APIClient.shared.downloadMediaData(from: fileURL)
+                        try data.write(to: targetURL, options: .atomic)
+                        return true
+                    } catch {
+                        return false
+                    }
+                }
+            }
+
+            for _ in 0..<min(maxConcurrency, posts.count) {
+                enqueueNext()
+            }
+
+            while let didSave = await group.next() {
+                completed += 1
+                if didSave {
+                    savedSuccessCount += 1
+                }
+                onProgress(completed, total)
+                enqueueNext()
+            }
+        }
+
+        return savedSuccessCount
     }
 
     /// Rewinds the baseline for a subscription so its latest `count` uploads appear in "New Posts".

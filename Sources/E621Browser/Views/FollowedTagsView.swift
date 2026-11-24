@@ -105,6 +105,30 @@ struct FollowedTagsView: View {
                     .help("Clear new posts from the New Posts page")
                 }
 
+                if !followedVM.displayedPosts.isEmpty {
+                    Button {
+                        followedVM.quickSaveAllDisplayedToSelectedFolder(browserVM: browserVM)
+                    } label: {
+                        if followedVM.isSavingAllDisplayed {
+                            HStack(spacing: 5) {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                Text("Saving \(followedVM.savingAllProgressText ?? "")")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                            }
+                        } else {
+                            Label(
+                                "Quick Save All (\(followedVM.displayedPosts.count))…",
+                                systemImage: "folder.badge.plus"
+                            )
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
+                    .disabled(followedVM.isSavingAllDisplayed)
+                    .help("Choose a folder to quick save all displayed posts at once")
+                }
+
                 Menu {
                     Button {
                         if case .success(let url) = settings.exportTagsAndPoolsInteractive() {
@@ -236,6 +260,21 @@ struct FollowedTagsView: View {
                                     Label("Open \"\(sub.query)\" in Browse Uploads", systemImage: "magnifyingglass")
                                 }
 
+                                let sectionPosts = (followedVM.feedFilter == .newOnly)
+                                    ? (followedVM.newPostsBySubscriptionId[sub.id] ?? [])
+                                    : (followedVM.recentPostsBySubscriptionId[sub.id] ?? [])
+                                if !sectionPosts.isEmpty {
+                                    Button {
+                                        followedVM.quickSaveSectionToSelectedFolder(
+                                            subscription: sub,
+                                            posts: sectionPosts,
+                                            browserVM: browserVM
+                                        )
+                                    } label: {
+                                        Label("Quick Save \(sectionPosts.count) Post\(sectionPosts.count == 1 ? "" : "s") to Folder…", systemImage: "folder.badge.plus")
+                                    }
+                                }
+
                                 Button {
                                     massDownloaderVM.tagQuery = sub.query
                                     browserVM.sidebarSelection = .massDownloader
@@ -332,7 +371,7 @@ struct FollowedTagsView: View {
                 .liquidGlassPanel(cornerRadius: 20)
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if followedVM.isChecking && followedVM.displayedPosts.isEmpty {
+            } else if followedVM.isChecking && followedVM.activeTagSections.isEmpty {
                 VStack(spacing: 12) {
                     ProgressView()
                         .controlSize(.large)
@@ -343,7 +382,7 @@ struct FollowedTagsView: View {
                 .padding(28)
                 .liquidGlassPanel(cornerRadius: 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if followedVM.displayedPosts.isEmpty {
+            } else if followedVM.activeTagSections.isEmpty {
                 if followedVM.feedFilter == .newOnly {
                     ContentUnavailableView {
                         Label("No Unread New Posts", systemImage: "checkmark.seal.fill")
@@ -393,77 +432,167 @@ struct FollowedTagsView: View {
                 }
             } else {
                 ScrollView {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
-                        spacing: 16
-                    ) {
-                        ForEach(followedVM.displayedPosts) { post in
-                            let isNewPost = followedVM.isPostNew(post.id)
-                            let matchedTags = followedVM.matchedFollowedTags(for: post)
-                            VStack(alignment: .leading, spacing: 4) {
-                                PostThumbnailCard(
-                                    post: post,
-                                    isSelected: browserVM.selectedPost?.id == post.id,
-                                    isFavoriting: browserVM.favoritingPostIds.contains(post.id),
-                                    onSelect: {
-                                        browserVM.selectedPost = post
-                                        if !showInspector {
-                                            showInspector = true
-                                        }
-                                    },
-                                    onToggleFavorite: {
-                                        browserVM.toggleFavorite(for: post)
-                                    },
-                                    onQuickDownload: {
-                                        browserVM.downloadPost(post, promptForLocation: false)
-                                    },
-                                    onSaveAs: {
-                                        browserVM.downloadPost(post, promptForLocation: true)
-                                    }
-                                )
-                                .overlay(alignment: .topLeading) {
-                                    if isNewPost {
-                                        Button {
-                                            withAnimation(.snappy(duration: 0.18)) {
-                                                followedVM.clearSinglePost(post.id)
-                                            }
-                                        } label: {
-                                            HStack(spacing: 3) {
-                                                Text("NEW")
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 7.5, weight: .black))
-                                            }
-                                            .font(.system(size: 9, weight: .heavy, design: .rounded))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2.5)
-                                            .background(Color.pink, in: Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .padding(6)
-                                        .help("Clear this post from New Posts")
-                                    }
-                                }
-
-                                if !matchedTags.isEmpty {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: isNewPost ? "sparkles" : "tag.fill")
-                                            .font(.system(size: 9))
-                                            .foregroundStyle(isNewPost ? .pink : .secondary)
-                                        Text(matchedTags.joined(separator: ", "))
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(isNewPost ? .primary : .secondary)
-                                            .lineLimit(1)
-                                    }
-                                    .padding(.horizontal, 4)
-                                }
-                            }
+                    VStack(alignment: .leading, spacing: 20) {
+                        ForEach(followedVM.activeTagSections, id: \.subscription.id) { section in
+                            tagUpdateSectionCard(subscription: section.subscription, posts: section.posts)
                         }
                     }
-                    .padding(24)
+                    .padding(22)
                 }
             }
         }
+    }
+
+    private func tagUpdateSectionCard(subscription: FollowedTagSubscription, posts: [E621Post]) -> some View {
+        let newCount = followedVM.newCount(for: subscription.id)
+        let isSavingSection = followedVM.savingSubscriptionIds.contains(subscription.id)
+        let savingProgress = followedVM.savingProgressBySubscriptionId[subscription.id]
+
+        return VStack(alignment: .leading, spacing: 14) {
+            // Section Header for this Followed Tag (matches Pool sections)
+            HStack(spacing: 10) {
+                Image(systemName: newCount > 0 ? "bell.badge.fill" : "tag.fill")
+                    .font(.title3)
+                    .foregroundStyle(newCount > 0 ? .pink : .cyan)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(subscription.query)
+                            .font(.headline.bold())
+                            .lineLimit(1)
+
+                        if newCount > 0 {
+                            Text("+\(newCount) NEW POST\(newCount == 1 ? "" : "S")")
+                                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(Color.pink, in: Capsule())
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("\(posts.count) post\(posts.count == 1 ? "" : "s") shown")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        if let baseline = subscription.baselinePostId {
+                            Text("• Baseline #\(baseline)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    followedVM.quickSaveSectionToSelectedFolder(
+                        subscription: subscription,
+                        posts: posts,
+                        browserVM: browserVM
+                    )
+                } label: {
+                    if isSavingSection {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("Saving \(savingProgress ?? "")")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                        }
+                    } else {
+                        Label("Quick Save All (\(posts.count))…", systemImage: "folder.badge.plus")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
+                .disabled(isSavingSection)
+                .help("Choose a folder to quick save all \(posts.count) posts for \"\(subscription.query)\" at once")
+
+                if newCount > 0 {
+                    Button {
+                        followedVM.markAsSeen(subscriptionId: subscription.id)
+                    } label: {
+                        Label("Clear New Posts", systemImage: "checkmark.circle")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .green))
+                } else {
+                    Button {
+                        followedVM.rewindBaselineToShowRecentAsNew(for: subscription.id, count: 5)
+                    } label: {
+                        Label("Show Last 5 as New", systemImage: "clock.arrow.circlepath")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
+                }
+
+                Button {
+                    browserVM.searchForTag(subscription.query)
+                } label: {
+                    Label("Browse Tag", systemImage: "magnifyingglass")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
+            }
+
+            Divider().opacity(0.35)
+
+            // Posts Grid for this Tag Section
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
+                spacing: 16
+            ) {
+                ForEach(posts) { post in
+                    let isNewPost = followedVM.isPostNew(post.id, in: subscription.id)
+                    PostThumbnailCard(
+                        post: post,
+                        isSelected: browserVM.selectedPost?.id == post.id,
+                        isFavoriting: browserVM.favoritingPostIds.contains(post.id),
+                        onSelect: {
+                            browserVM.selectedPost = post
+                            if !showInspector {
+                                showInspector = true
+                            }
+                        },
+                        onToggleFavorite: {
+                            browserVM.toggleFavorite(for: post)
+                        },
+                        onQuickDownload: {
+                            browserVM.downloadPost(post, promptForLocation: false)
+                        },
+                        onSaveAs: {
+                            browserVM.downloadPost(post, promptForLocation: true)
+                        }
+                    )
+                    .overlay(alignment: .topLeading) {
+                        if isNewPost {
+                            Button {
+                                withAnimation(.snappy(duration: 0.18)) {
+                                    followedVM.clearSinglePost(post.id, in: subscription.id)
+                                }
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text("NEW")
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 7.5, weight: .black))
+                                }
+                                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(Color.pink, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(6)
+                            .help("Clear this post from New Posts")
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .liquidGlassPanel(cornerRadius: 18, tint: .pink, tintOpacity: 0.04)
     }
 
     // MARK: - Tag Autocomplete Dropdown
