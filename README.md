@@ -6,10 +6,14 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.7.5**
-- **GitHub Release Page**: [Release v1.7.5](https://github.com/InnerKobold/e6214mac/releases/tag/v1.7.5)
+### Latest Release: **v1.7.6**
+- **GitHub Release Page**: [Release v1.7.6](https://github.com/InnerKobold/e6214mac/releases/tag/v1.7.6)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.7.6
+- **Per-Tag Sections in Followed Tags**: Posts from each followed tag or tag set are now grouped into dedicated section cards (matching Followed Pools), displaying the tag query, `+\(newCount) NEW POSTS` badge, post count, and baseline post ID.
+- **Quick Save All to Selected Folder**: Added a **Quick Save All (`count`)…** button on every followed tag section card (plus in the top header bar and tag pill context menu) to batch-download all posts in a tag section or across all displayed sections directly into any chosen folder with live progress.
 
 #### What's New in v1.7.5
 - **e621 v2 API Support**: Updated the API client and models for e621's new v2 API format (`mode=extended` categorized tags including `Contributor`, top-level array/object JSON responses, nested `files` / `video` / `stats` / `has` containers).
