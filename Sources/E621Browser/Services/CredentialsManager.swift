@@ -177,7 +177,7 @@ final class AppSettings: ObservableObject {
         let userPart = username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "anonymous_mac_user"
             : username.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "E621MacBrowser/1.8.0 (by \(userPart) on e621)"
+        return "E621MacBrowser/1.8.1 (by \(userPart) on e621)"
     }
 
     var downloadDirectoryURL: URL {

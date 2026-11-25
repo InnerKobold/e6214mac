@@ -6,10 +6,13 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.8.0**
-- **GitHub Release Page**: [Release v1.8.0](https://github.com/InnerKobold/e6214mac/releases/tag/v1.8.0)
+### Latest Release: **v1.8.1**
+- **GitHub Release Page**: [Release v1.8.1](https://github.com/InnerKobold/e6214mac/releases/tag/v1.8.1)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.8.1
+- **Responsive Pool & Tag Section Headers**: Fixed pool and tag section header bars in **Followed Pools** and **Followed Tags** expanding vertically at narrower split-pane widths by adding single-line constraints and a responsive `ViewThatFits(in: .horizontal)` 1-row / 2-row layout.
 
 #### What's New in v1.8.0
 - **Followed Pool Designated Folders & 1-Click `000` Quick Save**: Assign a local folder on your Mac to any followed pool and quick-save newly added pool pages directly into that pool's designated folder with their 3-digit zero-padded page number (`001.ext`, `002.ext`, …).
