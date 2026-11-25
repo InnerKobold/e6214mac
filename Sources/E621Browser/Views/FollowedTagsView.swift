@@ -445,95 +445,24 @@ struct FollowedTagsView: View {
 
     private func tagUpdateSectionCard(subscription: FollowedTagSubscription, posts: [E621Post]) -> some View {
         let newCount = followedVM.newCount(for: subscription.id)
-        let isSavingSection = followedVM.savingSubscriptionIds.contains(subscription.id)
-        let savingProgress = followedVM.savingProgressBySubscriptionId[subscription.id]
 
-        return VStack(alignment: .leading, spacing: 14) {
-            // Section Header for this Followed Tag (matches Pool sections)
-            HStack(spacing: 10) {
-                Image(systemName: newCount > 0 ? "bell.badge.fill" : "tag.fill")
-                    .font(.title3)
-                    .foregroundStyle(newCount > 0 ? .pink : .cyan)
+        return VStack(alignment: .leading, spacing: 12) {
+            // Responsive Section Header: single row when wide, clean 2-row bar when narrower
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 10) {
+                    tagSectionTitleBlock(subscription: subscription, posts: posts, newCount: newCount)
+                        .frame(minWidth: 200, alignment: .leading)
+                    Spacer(minLength: 8)
+                    tagSectionActionButtons(subscription: subscription, posts: posts, newCount: newCount)
+                }
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 8) {
+                    tagSectionTitleBlock(subscription: subscription, posts: posts, newCount: newCount)
                     HStack(spacing: 8) {
-                        Text(subscription.query)
-                            .font(.headline.bold())
-                            .lineLimit(1)
-
-                        if newCount > 0 {
-                            Text("+\(newCount) NEW POST\(newCount == 1 ? "" : "S")")
-                                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2.5)
-                                .background(Color.pink, in: Capsule())
-                        }
-                    }
-
-                    HStack(spacing: 6) {
-                        Text("\(posts.count) post\(posts.count == 1 ? "" : "s") shown")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        if let baseline = subscription.baselinePostId {
-                            Text("• Baseline #\(baseline)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+                        tagSectionActionButtons(subscription: subscription, posts: posts, newCount: newCount)
+                        Spacer(minLength: 0)
                     }
                 }
-
-                Spacer()
-
-                Button {
-                    followedVM.quickSaveSectionToSelectedFolder(
-                        subscription: subscription,
-                        posts: posts,
-                        browserVM: browserVM
-                    )
-                } label: {
-                    if isSavingSection {
-                        HStack(spacing: 5) {
-                            ProgressView()
-                                .controlSize(.mini)
-                            Text("Saving \(savingProgress ?? "")")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                        }
-                    } else {
-                        Label("Quick Save All (\(posts.count))…", systemImage: "folder.badge.plus")
-                            .font(.caption.weight(.semibold))
-                    }
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
-                .disabled(isSavingSection)
-                .help("Choose a folder to quick save all \(posts.count) posts for \"\(subscription.query)\" at once")
-
-                if newCount > 0 {
-                    Button {
-                        followedVM.markAsSeen(subscriptionId: subscription.id)
-                    } label: {
-                        Label("Clear New Posts", systemImage: "checkmark.circle")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(LiquidGlassButtonStyle(tint: .green))
-                } else {
-                    Button {
-                        followedVM.rewindBaselineToShowRecentAsNew(for: subscription.id, count: 5)
-                    } label: {
-                        Label("Show Last 5 as New", systemImage: "clock.arrow.circlepath")
-                            .font(.caption.weight(.medium))
-                    }
-                    .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
-                }
-
-                Button {
-                    browserVM.searchForTag(subscription.query)
-                } label: {
-                    Label("Browse Tag", systemImage: "magnifyingglass")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
             }
 
             Divider().opacity(0.35)
@@ -593,6 +522,116 @@ struct FollowedTagsView: View {
         }
         .padding(16)
         .liquidGlassPanel(cornerRadius: 18, tint: .pink, tintOpacity: 0.04)
+    }
+
+    private func tagSectionTitleBlock(subscription: FollowedTagSubscription, posts: [E621Post], newCount: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: newCount > 0 ? "bell.badge.fill" : "tag.fill")
+                .font(.title3)
+                .foregroundStyle(newCount > 0 ? .pink : .cyan)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(subscription.query)
+                        .font(.headline.bold())
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if newCount > 0 {
+                        Text("+\(newCount) NEW POST\(newCount == 1 ? "" : "S")")
+                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Color.pink, in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text("\(posts.count) post\(posts.count == 1 ? "" : "s") shown")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if let baseline = subscription.baselinePostId {
+                        Text("• Baseline #\(baseline)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tagSectionActionButtons(subscription: FollowedTagSubscription, posts: [E621Post], newCount: Int) -> some View {
+        let isSavingSection = followedVM.savingSubscriptionIds.contains(subscription.id)
+        let savingProgress = followedVM.savingProgressBySubscriptionId[subscription.id]
+
+        HStack(spacing: 8) {
+            Button {
+                followedVM.quickSaveSectionToSelectedFolder(
+                    subscription: subscription,
+                    posts: posts,
+                    browserVM: browserVM
+                )
+            } label: {
+                if isSavingSection {
+                    HStack(spacing: 5) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("Saving \(savingProgress ?? "")")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .lineLimit(1)
+                    }
+                } else {
+                    Label("Quick Save All (\(posts.count))…", systemImage: "folder.badge.plus")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(isSavingSection)
+            .help("Choose a folder to quick save all \(posts.count) posts for \"\(subscription.query)\" at once")
+
+            if newCount > 0 {
+                Button {
+                    followedVM.markAsSeen(subscriptionId: subscription.id)
+                } label: {
+                    Label("Clear New Posts", systemImage: "checkmark.circle")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .green))
+                .fixedSize(horizontal: true, vertical: false)
+            } else {
+                Button {
+                    followedVM.rewindBaselineToShowRecentAsNew(for: subscription.id, count: 5)
+                } label: {
+                    Label("Show Last 5 as New", systemImage: "clock.arrow.circlepath")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
+                .fixedSize(horizontal: true, vertical: false)
+            }
+
+            Button {
+                browserVM.searchForTag(subscription.query)
+            } label: {
+                Label("Browse Tag", systemImage: "magnifyingglass")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
+            .fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     // MARK: - Tag Autocomplete Dropdown

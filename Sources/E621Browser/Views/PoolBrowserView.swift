@@ -565,13 +565,17 @@ struct PoolBrowserView: View {
                         Text(pool.categoryDisplay)
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .liquidGlassCapsule(isActive: true, tint: pool.isSeries ? .purple : .cyan)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         Text("\(pool.postCount) pages")
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if let desc = pool.description, !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
