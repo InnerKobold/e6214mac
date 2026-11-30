@@ -59,6 +59,16 @@ final class BrowserViewModel: ObservableObject {
     private var fetchTask: Task<Void, Never>?
     private var hasPerformedInitialLoad: Bool = false
 
+    var isUsingRecentlyFavoritedOrder: Bool {
+        guard case .favorites = sidebarSelection else { return false }
+        let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedSearch.isEmpty else { return false }
+        if AppSettings.shared.host == .e621 && ratingFilter != .all {
+            return false
+        }
+        return true
+    }
+
     var effectiveQuery: String {
         var parts: [String] = []
 
@@ -82,7 +92,9 @@ final class BrowserViewModel: ObservableObject {
             parts.append(ratingTag)
         }
 
-        if let sortTag = sortOrder.tagQuery, !trimmedSearch.contains("order:") {
+        if sidebarSelection != .favorites,
+           let sortTag = sortOrder.tagQuery,
+           !trimmedSearch.contains("order:") {
             parts.append(sortTag)
         }
 
@@ -103,6 +115,7 @@ final class BrowserViewModel: ObservableObject {
             Task { await loadPosts(resetPage: true) }
         case .favorites:
             searchText = ""
+            ratingFilter = .all
             Task { await loadPosts(resetPage: true) }
         case .savedSearch(let query):
             searchText = query
@@ -197,13 +210,24 @@ final class BrowserViewModel: ObservableObject {
 
         isLoading = true
         errorMessage = nil
+        let useFavoritesEndpoint = isUsingRecentlyFavoritedOrder
         let query = effectiveQuery
         let page = currentPage
         let limit = AppSettings.shared.postsPerPage
 
         let task = Task {
             do {
-                let fetched = try await E621APIClient.shared.fetchPosts(tags: query, page: page, limit: limit)
+                let fetched: [E621Post]
+                if useFavoritesEndpoint {
+                    let rawFavorites = try await E621APIClient.shared.fetchFavorites(page: page, limit: limit)
+                    if AppSettings.shared.host == .e926 {
+                        fetched = rawFavorites.filter { $0.rating.lowercased() == "s" }
+                    } else {
+                        fetched = rawFavorites
+                    }
+                } else {
+                    fetched = try await E621APIClient.shared.fetchPosts(tags: query, page: page, limit: limit)
+                }
                 guard !Task.isCancelled else { return }
                 self.posts = fetched
                 if let currentSelected = self.selectedPost,

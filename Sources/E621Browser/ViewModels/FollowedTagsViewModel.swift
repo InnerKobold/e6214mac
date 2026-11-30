@@ -78,6 +78,11 @@ final class FollowedTagsViewModel: ObservableObject {
         }
     }
 
+    var allActiveSectionsHaveAssignedFolders: Bool {
+        let sections = activeTagSections
+        return !sections.isEmpty && sections.allSatisfy { $0.subscription.hasAssignedFolder }
+    }
+
     func matchedFollowedTags(for post: E621Post) -> [String] {
         var matched: [String] = []
         for sub in subscriptions {
@@ -269,7 +274,15 @@ final class FollowedTagsViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Quick Save All Posts to Selected Folder
+    // MARK: - Quick Save Posts to Designated or Selected Folder
+
+    private func ensureAssignedFolderURL(for subscriptionId: UUID) -> URL? {
+        if let sub = AppSettings.shared.followedTags.first(where: { $0.id == subscriptionId }),
+           let existingURL = sub.assignedFolderURL {
+            return existingURL
+        }
+        return AppSettings.shared.promptAndAssignFolder(forTagSubscriptionId: subscriptionId)
+    }
 
     func promptForFolder(title: String, message: String) -> URL? {
         let openPanel = NSOpenPanel()
@@ -289,6 +302,20 @@ final class FollowedTagsViewModel: ObservableObject {
         return folderURL
     }
 
+    func quickSaveTagSection(
+        subscription: FollowedTagSubscription,
+        posts: [E621Post],
+        browserVM: BrowserViewModel
+    ) {
+        guard !posts.isEmpty, !savingSubscriptionIds.contains(subscription.id) else { return }
+
+        guard let folderURL = ensureAssignedFolderURL(for: subscription.id) else {
+            return
+        }
+
+        startSectionDownload(subscription: subscription, posts: posts, toFolder: folderURL, browserVM: browserVM)
+    }
+
     func quickSaveSectionToSelectedFolder(
         subscription: FollowedTagSubscription,
         posts: [E621Post],
@@ -303,6 +330,15 @@ final class FollowedTagsViewModel: ObservableObject {
             return
         }
 
+        startSectionDownload(subscription: subscription, posts: posts, toFolder: folderURL, browserVM: browserVM)
+    }
+
+    private func startSectionDownload(
+        subscription: FollowedTagSubscription,
+        posts: [E621Post],
+        toFolder folderURL: URL,
+        browserVM: BrowserViewModel
+    ) {
         savingSubscriptionIds.insert(subscription.id)
         savingProgressBySubscriptionId[subscription.id] = "0/\(posts.count)"
 
@@ -317,6 +353,73 @@ final class FollowedTagsViewModel: ObservableObject {
             }
 
             browserVM.showToast("Saved \(savedCount) of \(posts.count) post\(posts.count == 1 ? "" : "s") for \"\(subscription.query)\" to \(folderURL.lastPathComponent)")
+        }
+    }
+
+    func quickSaveSingleTagPost(
+        _ post: E621Post,
+        in subscription: FollowedTagSubscription,
+        browserVM: BrowserViewModel
+    ) {
+        guard let fileURL = post.resolvedFileURL else {
+            browserVM.showToast("No downloadable file URL for post #\(post.id)")
+            return
+        }
+
+        guard let folderURL = ensureAssignedFolderURL(for: subscription.id) else {
+            return
+        }
+
+        try? FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let filename = post.suggestedFilename
+        let targetURL = folderURL.appendingPathComponent(filename)
+
+        Task {
+            do {
+                let data = try await E621APIClient.shared.downloadMediaData(from: fileURL)
+                try data.write(to: targetURL, options: .atomic)
+                browserVM.showToast("Saved \(filename) to \(folderURL.lastPathComponent)")
+            } catch {
+                browserVM.showToast("Download failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func quickSaveAllDisplayed(browserVM: BrowserViewModel) {
+        let sections = activeTagSections
+        guard !sections.isEmpty else { return }
+
+        if allActiveSectionsHaveAssignedFolders {
+            guard !isSavingAllDisplayed else { return }
+            let totalCount = sections.reduce(0) { $0 + $1.posts.count }
+            guard totalCount > 0 else { return }
+
+            isSavingAllDisplayed = true
+            savingAllProgressText = "0/\(totalCount)"
+
+            Task {
+                defer {
+                    isSavingAllDisplayed = false
+                    savingAllProgressText = nil
+                }
+
+                var completedOverall = 0
+                var savedOverall = 0
+
+                for section in sections {
+                    guard let folderURL = section.subscription.assignedFolderURL else { continue }
+                    let priorCompleted = completedOverall
+                    let savedInSection = await batchDownloadPosts(section.posts, toFolder: folderURL) { sectionCompleted, _ in
+                        self.savingAllProgressText = "\(priorCompleted + sectionCompleted)/\(totalCount)"
+                    }
+                    completedOverall += section.posts.count
+                    savedOverall += savedInSection
+                }
+
+                browserVM.showToast("Saved \(savedOverall) of \(totalCount) post\(totalCount == 1 ? "" : "s") to assigned tag folders")
+            }
+        } else {
+            quickSaveAllDisplayedToSelectedFolder(browserVM: browserVM)
         }
     }
 

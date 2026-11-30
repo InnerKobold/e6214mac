@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct FollowedTagsView: View {
     @ObservedObject var followedVM: FollowedTagsViewModel
@@ -106,8 +107,9 @@ struct FollowedTagsView: View {
                 }
 
                 if !followedVM.displayedPosts.isEmpty {
+                    let allAssigned = followedVM.allActiveSectionsHaveAssignedFolders
                     Button {
-                        followedVM.quickSaveAllDisplayedToSelectedFolder(browserVM: browserVM)
+                        followedVM.quickSaveAllDisplayed(browserVM: browserVM)
                     } label: {
                         if followedVM.isSavingAllDisplayed {
                             HStack(spacing: 5) {
@@ -118,16 +120,32 @@ struct FollowedTagsView: View {
                             }
                         } else {
                             Label(
-                                "Quick Save All (\(followedVM.displayedPosts.count))…",
-                                systemImage: "folder.badge.plus"
+                                allAssigned
+                                    ? "Quick Save All (\(followedVM.displayedPosts.count))"
+                                    : "Quick Save All (\(followedVM.displayedPosts.count))…",
+                                systemImage: allAssigned ? "arrow.down.doc.fill" : "folder.badge.plus"
                             )
                             .font(.caption.weight(.semibold))
                         }
                     }
-                    .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
+                    .buttonStyle(LiquidGlassButtonStyle(tint: .blue, isProminent: allAssigned))
                     .disabled(followedVM.isSavingAllDisplayed)
-                    .help("Choose a folder to quick save all displayed posts at once")
+                    .help(
+                        allAssigned
+                            ? "Quick save all displayed posts directly into each tag's designated folder"
+                            : "Choose a folder to quick save all displayed posts at once"
+                    )
                 }
+
+                Button {
+                    settings.selectedSettingsTab = 3
+                    browserVM.showSettingsSheet = true
+                } label: {
+                    Label("Tag Folders…", systemImage: "folder.fill.badge.plus")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
+                .help("Configure designated folders for followed tags")
 
                 Menu {
                     Button {
@@ -255,6 +273,17 @@ struct FollowedTagsView: View {
                                 Divider()
 
                                 Button {
+                                    if let chosen = settings.promptAndAssignFolder(forTagSubscriptionId: sub.id) {
+                                        browserVM.showToast("Assigned \"\(sub.query)\" to \(chosen.lastPathComponent)")
+                                    }
+                                } label: {
+                                    Label(
+                                        sub.hasAssignedFolder ? "Reselect Designated Folder…" : "Assign Designated Folder…",
+                                        systemImage: "folder.badge.gearshape"
+                                    )
+                                }
+
+                                Button {
                                     browserVM.searchForTag(sub.query)
                                 } label: {
                                     Label("Open \"\(sub.query)\" in Browse Uploads", systemImage: "magnifyingglass")
@@ -265,13 +294,30 @@ struct FollowedTagsView: View {
                                     : (followedVM.recentPostsBySubscriptionId[sub.id] ?? [])
                                 if !sectionPosts.isEmpty {
                                     Button {
-                                        followedVM.quickSaveSectionToSelectedFolder(
+                                        followedVM.quickSaveTagSection(
                                             subscription: sub,
                                             posts: sectionPosts,
                                             browserVM: browserVM
                                         )
                                     } label: {
-                                        Label("Quick Save \(sectionPosts.count) Post\(sectionPosts.count == 1 ? "" : "s") to Folder…", systemImage: "folder.badge.plus")
+                                        Label(
+                                            sub.hasAssignedFolder
+                                                ? "Quick Save \(sectionPosts.count) Post\(sectionPosts.count == 1 ? "" : "s") to Assigned Folder"
+                                                : "Quick Save \(sectionPosts.count) Post\(sectionPosts.count == 1 ? "" : "s")…",
+                                            systemImage: sub.hasAssignedFolder ? "arrow.down.doc.fill" : "folder.badge.plus"
+                                        )
+                                    }
+
+                                    if sub.hasAssignedFolder {
+                                        Button {
+                                            followedVM.quickSaveSectionToSelectedFolder(
+                                                subscription: sub,
+                                                posts: sectionPosts,
+                                                browserVM: browserVM
+                                            )
+                                        } label: {
+                                            Label("Quick Save to Another Folder…", systemImage: "folder.badge.plus")
+                                        }
                                     }
                                 }
 
@@ -488,7 +534,11 @@ struct FollowedTagsView: View {
                             browserVM.toggleFavorite(for: post)
                         },
                         onQuickDownload: {
-                            browserVM.downloadPost(post, promptForLocation: false)
+                            followedVM.quickSaveSingleTagPost(
+                                post,
+                                in: subscription,
+                                browserVM: browserVM
+                            )
                         },
                         onSaveAs: {
                             browserVM.downloadPost(post, promptForLocation: true)
@@ -549,7 +599,7 @@ struct FollowedTagsView: View {
                     }
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text("\(posts.count) post\(posts.count == 1 ? "" : "s") shown")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -562,6 +612,61 @@ struct FollowedTagsView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
+
+                    Menu {
+                        if let folderURL = subscription.assignedFolderURL {
+                            Button {
+                                NSWorkspace.shared.open(folderURL)
+                            } label: {
+                                Label("Open \"\(folderURL.lastPathComponent)\" in Finder", systemImage: "folder")
+                            }
+                        }
+
+                        Button {
+                            if let chosen = settings.promptAndAssignFolder(forTagSubscriptionId: subscription.id) {
+                                browserVM.showToast("Assigned \"\(subscription.query)\" to \(chosen.lastPathComponent)")
+                            }
+                        } label: {
+                            Label(
+                                subscription.hasAssignedFolder ? "Reselect Folder for This Tag…" : "Select Folder for This Tag…",
+                                systemImage: "folder.badge.plus"
+                            )
+                        }
+
+                        Button {
+                            settings.selectedSettingsTab = 3
+                            browserVM.showSettingsSheet = true
+                        } label: {
+                            Label("Manage All Tag Folders…", systemImage: "gearshape")
+                        }
+
+                        if subscription.hasAssignedFolder {
+                            Divider()
+                            Button(role: .destructive) {
+                                settings.setAssignedFolder(path: nil, forTagSubscriptionId: subscription.id)
+                            } label: {
+                                Label("Unassign Folder", systemImage: "trash")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: subscription.hasAssignedFolder ? "folder.fill" : "folder.badge.plus")
+                                .font(.system(size: 10))
+                                .foregroundStyle(subscription.hasAssignedFolder ? .cyan : .orange)
+                            Text(
+                                subscription.assignedFolderURL?.lastPathComponent ?? "Assign Folder…"
+                            )
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(subscription.hasAssignedFolder ? .cyan : .orange)
+                            .lineLimit(1)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .liquidGlassCapsule(isActive: false, tint: subscription.hasAssignedFolder ? .cyan : .orange)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help(subscription.assignedFolderPath ?? "Click to assign a designated folder on your Mac for this followed tag")
                 }
             }
         }
@@ -574,7 +679,7 @@ struct FollowedTagsView: View {
 
         HStack(spacing: 8) {
             Button {
-                followedVM.quickSaveSectionToSelectedFolder(
+                followedVM.quickSaveTagSection(
                     subscription: subscription,
                     posts: posts,
                     browserVM: browserVM
@@ -589,15 +694,24 @@ struct FollowedTagsView: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Label("Quick Save All (\(posts.count))…", systemImage: "folder.badge.plus")
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
+                    Label(
+                        followedVM.feedFilter == .newOnly
+                            ? "Quick Save New (\(posts.count))"
+                            : "Quick Save (\(posts.count))",
+                        systemImage: subscription.hasAssignedFolder ? "arrow.down.doc.fill" : "folder.badge.plus"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
                 }
             }
-            .buttonStyle(LiquidGlassButtonStyle(tint: .blue))
+            .buttonStyle(LiquidGlassButtonStyle(tint: .blue, isProminent: subscription.hasAssignedFolder))
             .fixedSize(horizontal: true, vertical: false)
             .disabled(isSavingSection)
-            .help("Choose a folder to quick save all \(posts.count) posts for \"\(subscription.query)\" at once")
+            .help(
+                subscription.hasAssignedFolder
+                    ? "Quick save \(posts.count) post\(posts.count == 1 ? "" : "s") for \"\(subscription.query)\" to \(subscription.assignedFolderPath ?? "")"
+                    : "Select a designated folder for \"\(subscription.query)\" and quick save \(posts.count) post\(posts.count == 1 ? "" : "s")"
+            )
 
             if newCount > 0 {
                 Button {

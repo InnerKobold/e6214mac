@@ -38,11 +38,17 @@ struct SettingsView: View {
                     }
                     .tag(2)
 
+                tagFoldersTab
+                    .tabItem {
+                        Label("Tag Folders", systemImage: "folder.fill.badge.plus")
+                    }
+                    .tag(3)
+
                 dataBackupTab
                     .tabItem {
                         Label("Data & Backup", systemImage: "externaldrive.fill.badge.checkmark")
                     }
-                    .tag(3)
+                    .tag(4)
             }
             .padding(.top, 8)
 
@@ -58,7 +64,7 @@ struct SettingsView: View {
                 .padding(12)
             }
         }
-        .frame(width: 600, height: onDismiss != nil ? 520 : 480)
+        .frame(width: 640, height: onDismiss != nil ? 520 : 480)
     }
 
     // MARK: - Tab 1: Account & Browsing
@@ -131,6 +137,8 @@ struct SettingsView: View {
                 }
 
                 Toggle("Default to Sample Resolution in Viewer (Faster loading)", isOn: $settings.useSampleForViewing)
+
+                Toggle("Double-click post thumbnail to favorite", isOn: $settings.doubleClickThumbnailToFavorite)
             }
 
             Section("Video & Media Playback") {
@@ -380,7 +388,128 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: - Tab 4: Data & Backup
+    // MARK: - Tab 4: Tag Folders
+
+    private var tagFoldersTab: some View {
+        Form {
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Filename Style")
+                            .font(.body.weight(.medium))
+                        Text(settings.filenamePreset.displayName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Change in Downloader…") {
+                        settings.selectedSettingsTab = 1
+                    }
+                }
+
+                HStack {
+                    Text("Example Post Filename:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(settings.sampleFilenamePreview)
+                        .font(.caption.monospaced().weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                }
+            } header: {
+                Text("Followed Tag Quick-Save Filename Format")
+            } footer: {
+                Text("Posts quick-saved from Followed Tags use the filename format configured in the Downloader tab.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                if settings.followedTags.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No Followed Tags Yet")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Follow any artist, character, or tag combination in the Followed Tags tab to assign it a designated folder on your Mac.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    ForEach(settings.followedTags) { sub in
+                        HStack(alignment: .center, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(sub.query)
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+
+                                if let folderPath = sub.assignedFolderPath, !folderPath.isEmpty {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "folder.fill")
+                                            .font(.caption2)
+                                            .foregroundStyle(.cyan)
+                                        Text(folderPath)
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                } else {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "folder.badge.questionmark")
+                                            .font(.caption2)
+                                            .foregroundStyle(.orange)
+                                        Text("No folder assigned")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+
+                            Spacer()
+
+                            if let folderURL = sub.assignedFolderURL,
+                               FileManager.default.fileExists(atPath: folderURL.path) {
+                                Button {
+                                    NSWorkspace.shared.open(folderURL)
+                                } label: {
+                                    Image(systemName: "folder")
+                                }
+                                .help("Open assigned folder in Finder")
+                            }
+
+                            Button(sub.hasAssignedFolder ? "Reselect Folder…" : "Select Folder…") {
+                                settings.promptAndAssignFolder(forTagSubscriptionId: sub.id)
+                            }
+
+                            if sub.hasAssignedFolder {
+                                Button(role: .destructive) {
+                                    settings.setAssignedFolder(path: nil, forTagSubscriptionId: sub.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Clear assigned folder")
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            } header: {
+                Text("Followed Tag Folder Assignments (\(settings.followedTags.count))")
+            } footer: {
+                Text("Assigning a folder lets you quick-save posts from that followed tag with one click directly into its designated folder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: - Tab 5: Data & Backup
 
     private var dataBackupTab: some View {
         Form {

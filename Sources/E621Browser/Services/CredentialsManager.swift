@@ -54,6 +54,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var doubleClickThumbnailToFavorite: Bool {
+        didSet {
+            defaults.set(doubleClickThumbnailToFavorite, forKey: "e621_double_click_thumbnail_to_favorite")
+        }
+    }
+
     @Published var muteVideosByDefault: Bool {
         didSet {
             defaults.set(muteVideosByDefault, forKey: "e621_mute_videos_by_default")
@@ -177,7 +183,7 @@ final class AppSettings: ObservableObject {
         let userPart = username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "anonymous_mac_user"
             : username.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "E621MacBrowser/1.8.1 (by \(userPart) on e621)"
+        return "E621MacBrowser/1.9.0 (by \(userPart) on e621)"
     }
 
     var downloadDirectoryURL: URL {
@@ -254,6 +260,11 @@ final class AppSettings: ObservableObject {
             self.useSampleForViewing = defaults.bool(forKey: "e621_use_sample")
         } else {
             self.useSampleForViewing = true
+        }
+        if defaults.object(forKey: "e621_double_click_thumbnail_to_favorite") != nil {
+            self.doubleClickThumbnailToFavorite = defaults.bool(forKey: "e621_double_click_thumbnail_to_favorite")
+        } else {
+            self.doubleClickThumbnailToFavorite = true
         }
         if defaults.object(forKey: "e621_mute_videos_by_default") != nil {
             self.muteVideosByDefault = defaults.bool(forKey: "e621_mute_videos_by_default")
@@ -408,6 +419,41 @@ final class AppSettings: ObservableObject {
         if let idx = followedTags.firstIndex(where: { $0.id == updated.id }) {
             followedTags[idx] = updated
         }
+    }
+
+    func setAssignedFolder(path: String?, forTagSubscriptionId subscriptionId: UUID) {
+        guard let idx = followedTags.firstIndex(where: { $0.id == subscriptionId }) else { return }
+        var updated = followedTags[idx]
+        let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.assignedFolderPath = (trimmed?.isEmpty == false) ? trimmed : nil
+        followedTags[idx] = updated
+    }
+
+    @MainActor
+    @discardableResult
+    func promptAndAssignFolder(forTagSubscriptionId subscriptionId: UUID) -> URL? {
+        guard let sub = followedTags.first(where: { $0.id == subscriptionId }) else { return nil }
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select Folder for \"\(sub.query)\""
+        openPanel.message = "Choose a destination folder on your Mac for quick-saving posts from \"\(sub.query)\"."
+        openPanel.prompt = "Assign Folder"
+        openPanel.canChooseDirectories = true
+        openPanel.canChooseFiles = false
+        openPanel.allowsMultipleSelection = false
+        openPanel.canCreateDirectories = true
+        if let currentFolder = sub.assignedFolderURL,
+           FileManager.default.fileExists(atPath: currentFolder.path) {
+            openPanel.directoryURL = currentFolder
+        } else {
+            openPanel.directoryURL = lastSaveAsDirectoryURL
+        }
+
+        guard openPanel.runModal() == .OK, let chosenURL = openPanel.url else {
+            return nil
+        }
+        lastSaveAsDirectoryPath = chosenURL.path
+        setAssignedFolder(path: chosenURL.path, forTagSubscriptionId: subscriptionId)
+        return chosenURL
     }
 
     /// Called once when the app launches so that the highest post ID observed during the previous app launch
@@ -600,6 +646,10 @@ final class AppSettings: ObservableObject {
                     }
                     if let incObs = incoming.latestObservedPostId {
                         mergedTags[existingIdx].latestObservedPostId = max(mergedTags[existingIdx].latestObservedPostId ?? 0, incObs)
+                    }
+                    if mergedTags[existingIdx].assignedFolderPath == nil,
+                       let incomingFolder = incoming.assignedFolderPath {
+                        mergedTags[existingIdx].assignedFolderPath = incomingFolder
                     }
                 } else {
                     var cleanSub = incoming

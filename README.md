@@ -6,10 +6,15 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.8.1**
-- **GitHub Release Page**: [Release v1.8.1](https://github.com/InnerKobold/e6214mac/releases/tag/v1.8.1)
+### Latest Release: **v1.9.0**
+- **GitHub Release Page**: [Release v1.9.0](https://github.com/InnerKobold/e6214mac/releases/tag/v1.9.0)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.9.0
+- **Followed Tag Designated Folders & Tag Folders Settings Tab**: Assign a local folder on your Mac to any followed tag, manage assignments in the new **Settings (`⌘,`) → Tag Folders** tab, and one-click Quick Save new posts, individual posts, or all displayed tag sections straight into their designated folders (preserved in JSON backup export/import).
+- **Favorites Sorted by Recently Favorited**: **My Favorites** now fetches from e621's `/favorites.json` endpoint ordered by most recently favorited instead of inheriting Browse Uploads sorts, with a **Recently Favorited** / **Filtered Favorites** header indicator.
+- **Double-Click Thumbnail to Favorite**: Double-clicking any post thumbnail toggles favorite with an animated heart burst (without delaying single-click selection), configurable via **Settings (`⌘,`) → Account & Browsing → Double-click post thumbnail to favorite**.
 
 #### What's New in v1.8.1
 - **Responsive Pool & Tag Section Headers**: Fixed pool and tag section header bars in **Followed Pools** and **Followed Tags** expanding vertically at narrower split-pane widths by adding single-line constraints and a responsive `ViewThatFits(in: .horizontal)` 1-row / 2-row layout.

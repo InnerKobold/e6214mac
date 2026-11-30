@@ -574,15 +574,35 @@ struct MainBrowserView: View {
                     }
                 }
 
-                Picker("Sort", selection: $viewModel.sortOrder) {
-                    ForEach(PostSortOrder.allCases) { order in
-                        Text(order.rawValue).tag(order)
+                if viewModel.sidebarSelection == .favorites {
+                    if viewModel.isUsingRecentlyFavoritedOrder {
+                        Label("Recently Favorited", systemImage: "heart.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .liquidGlassCapsule(isActive: true, tint: .pink)
+                            .help("Favorites are sorted by most recently favorited")
+                    } else {
+                        Label("Filtered Favorites", systemImage: "line.3.horizontal.decrease.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .liquidGlassCapsule(isActive: true, tint: .cyan)
+                            .help("Showing filtered favorites — clear search and set Rating to All for Recently Favorited order")
                     }
-                }
-                .controlSize(.small)
-                .frame(width: 165)
-                .onChange(of: viewModel.sortOrder) { _, _ in
-                    viewModel.performSearch()
+                } else {
+                    Picker("Sort", selection: $viewModel.sortOrder) {
+                        ForEach(PostSortOrder.allCases) { order in
+                            Text(order.rawValue).tag(order)
+                        }
+                    }
+                    .controlSize(.small)
+                    .frame(width: 165)
+                    .onChange(of: viewModel.sortOrder) { _, _ in
+                        viewModel.performSearch()
+                    }
                 }
             }
         }

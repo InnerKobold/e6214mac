@@ -166,6 +166,29 @@ actor E621APIClient {
         }
     }
 
+    /// Fetches the authenticated user's favorites ordered by most recently favorited (`GET /favorites.json`)
+    func fetchFavorites(page: Int = 1, limit: Int = 75) async throws -> [E621Post] {
+        let queryItems = [
+            URLQueryItem(name: "limit", value: String(min(max(limit, 1), 320))),
+            URLQueryItem(name: "page", value: String(max(page, 1))),
+            URLQueryItem(name: "mode", value: "extended")
+        ]
+
+        let request = try makeRequest(path: "/favorites.json", queryItems: queryItems, requireAuth: true)
+        let (data, _) = try await performData(for: request)
+
+        do {
+            let decoded = try JSONDecoder().decode(PostsResponse.self, from: data)
+            return decoded.posts.map { post in
+                var copy = post
+                copy.isFavorited = true
+                return copy
+            }
+        } catch {
+            throw E621APIError.decodingError(error)
+        }
+    }
+
     func fetchPost(id: Int) async throws -> E621Post {
         let request = try makeRequest(
             path: "/posts/\(id).json",

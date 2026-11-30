@@ -13,6 +13,9 @@ struct PostThumbnailCard: View {
     @ObservedObject private var settings = AppSettings.shared
     @ViewState private var isHovered = false
     @ViewState private var loadHighResPreview = false
+    @ViewState private var lastTapDate: Date = .distantPast
+    @ViewState private var showDoubleClickHeart = false
+    @ViewState private var doubleClickWasAddingFavorite = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -120,6 +123,16 @@ struct PostThumbnailCard: View {
                             .padding(6)
                         }
                     }
+                    .overlay {
+                        if showDoubleClickHeart {
+                            Image(systemName: doubleClickWasAddingFavorite ? "heart.fill" : "heart.slash.fill")
+                                .font(.system(size: 38, weight: .bold))
+                                .foregroundStyle(doubleClickWasAddingFavorite ? Color.pink : Color.white)
+                                .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+                                .transition(.scale(scale: 0.5).combined(with: .opacity))
+                                .allowsHitTesting(false)
+                        }
+                    }
                 }
                 .clipped()
 
@@ -186,7 +199,24 @@ struct PostThumbnailCard: View {
         .background(ThumbnailHoverTrackerRepresentable(post: post))
         .contentShape(Rectangle())
         .onTapGesture {
-            onSelect()
+            let now = Date()
+            let isDoubleClick = settings.doubleClickThumbnailToFavorite &&
+                now.timeIntervalSince(lastTapDate) <= NSEvent.doubleClickInterval
+
+            if isDoubleClick {
+                lastTapDate = .distantPast
+                if !isFavoriting {
+                    let willFavorite = !post.isFavorited
+                    onToggleFavorite()
+                    if settings.hasCredentials {
+                        doubleClickWasAddingFavorite = willFavorite
+                        triggerDoubleClickHeartFeedback()
+                    }
+                }
+            } else {
+                lastTapDate = now
+                onSelect()
+            }
         }
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) {
@@ -201,6 +231,7 @@ struct PostThumbnailCard: View {
                     }
                 }
             } else {
+                lastTapDate = .distantPast
                 PostQuickLookManager.shared.clearHoveredPost(postId: post.id)
                 loadHighResPreview = false
             }
@@ -250,6 +281,18 @@ struct PostThumbnailCard: View {
                 } label: {
                     Label("Copy Post Link", systemImage: "link")
                 }
+            }
+        }
+    }
+
+    private func triggerDoubleClickHeartFeedback() {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.65)) {
+            showDoubleClickHeart = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.easeOut(duration: 0.22)) {
+                showDoubleClickHeart = false
             }
         }
     }

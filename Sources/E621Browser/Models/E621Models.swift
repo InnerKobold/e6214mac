@@ -917,9 +917,11 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
     var clearedPostIds: [Int]
     var lastCheckedAt: Date?
     var previousSessionCheckedAt: Date?
+    /// Optional local folder path designated for quick-saving posts from this followed tag.
+    var assignedFolderPath: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, query, addedAt, baselinePostId, latestObservedPostId, clearedPostIds, lastCheckedAt, previousSessionCheckedAt
+        case id, query, addedAt, baselinePostId, latestObservedPostId, clearedPostIds, lastCheckedAt, previousSessionCheckedAt, assignedFolderPath
     }
 
     init(
@@ -930,7 +932,8 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
         latestObservedPostId: Int? = nil,
         clearedPostIds: [Int] = [],
         lastCheckedAt: Date? = nil,
-        previousSessionCheckedAt: Date? = nil
+        previousSessionCheckedAt: Date? = nil,
+        assignedFolderPath: String? = nil
     ) {
         self.id = id
         self.query = query
@@ -940,6 +943,7 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
         self.clearedPostIds = clearedPostIds
         self.lastCheckedAt = lastCheckedAt
         self.previousSessionCheckedAt = previousSessionCheckedAt
+        self.assignedFolderPath = assignedFolderPath
     }
 
     init(from decoder: Decoder) throws {
@@ -952,6 +956,20 @@ struct FollowedTagSubscription: Codable, Identifiable, Hashable {
         self.clearedPostIds = (try? c.decodeIfPresent([Int].self, forKey: .clearedPostIds)) ?? []
         self.lastCheckedAt = try? c.decodeIfPresent(Date.self, forKey: .lastCheckedAt)
         self.previousSessionCheckedAt = try? c.decodeIfPresent(Date.self, forKey: .previousSessionCheckedAt)
+        self.assignedFolderPath = try? c.decodeIfPresent(String.self, forKey: .assignedFolderPath)
+    }
+
+    var assignedFolderURL: URL? {
+        guard let raw = assignedFolderPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        let expanded = (raw as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: expanded)
+    }
+
+    var hasAssignedFolder: Bool {
+        assignedFolderURL != nil
     }
 }
 
