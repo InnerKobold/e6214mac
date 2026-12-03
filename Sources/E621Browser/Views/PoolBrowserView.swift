@@ -212,6 +212,7 @@ struct PoolBrowserView: View {
     @ObservedObject var poolVM: PoolBrowserViewModel
     @ObservedObject var browserVM: BrowserViewModel
     @ObservedObject var massDownloaderVM: MassDownloaderViewModel
+    @ObservedObject var settings = AppSettings.shared
     @Binding var showInspector: Bool
 
     var body: some View {
@@ -283,7 +284,7 @@ struct PoolBrowserView: View {
                             ForEach(poolVM.pools) { pool in
                                 PoolCardView(
                                     pool: pool,
-                                    coverPost: poolVM.coverPostsByPoolId[pool.id],
+                                    coverPost: poolVM.coverPostsByPoolId[pool.id].flatMap { settings.isPostBlacklisted($0) ? nil : $0 },
                                     isFollowed: AppSettings.shared.isFollowingPool(pool.id),
                                     onOpenPool: {
                                         poolVM.openPool(pool)
@@ -468,12 +469,34 @@ struct PoolBrowserView: View {
                 .padding(28)
                 .liquidGlassPanel(cornerRadius: 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if poolVM.activePoolPosts.isEmpty {
-                ContentUnavailableView(
-                    "No Pages Available",
-                    systemImage: "book.closed",
-                    description: Text("This pool does not contain any visible posts.")
-                )
+            } else if poolVM.visibleActivePoolPosts.isEmpty {
+                ContentUnavailableView {
+                    Label(
+                        poolVM.hiddenActivePoolPostsCount > 0 ? "All Pages Hidden by Blacklist" : "No Pages Available",
+                        systemImage: poolVM.hiddenActivePoolPostsCount > 0 ? "eye.slash" : "book.closed"
+                    )
+                } description: {
+                    Text(
+                        poolVM.hiddenActivePoolPostsCount > 0
+                            ? "\(poolVM.hiddenActivePoolPostsCount) page\(poolVM.hiddenActivePoolPostsCount == 1 ? "" : "s") on this pool page matched your Tag Blacklist."
+                            : "This pool does not contain any visible posts."
+                    )
+                } actions: {
+                    if poolVM.hiddenActivePoolPostsCount > 0 {
+                        HStack(spacing: 10) {
+                            Button("Disable Blacklist") {
+                                settings.blacklistEnabled = false
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .orange))
+
+                            Button("Manage Blacklist…") {
+                                settings.selectedSettingsTab = 4
+                                browserVM.showSettingsSheet = true
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
+                        }
+                    }
+                }
                 .padding(24)
                 .liquidGlassPanel(cornerRadius: 20)
                 .padding(32)
@@ -489,8 +512,9 @@ struct PoolBrowserView: View {
                             columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
                             spacing: 16
                         ) {
-                            ForEach(Array(poolVM.activePoolPosts.enumerated()), id: \.element.id) { index, post in
-                                let pageNumber = (poolVM.activePoolPage - 1) * 75 + index + 1
+                            ForEach(Array(poolVM.visibleActivePoolPosts.enumerated()), id: \.element.id) { index, post in
+                                let pageNumber = pool.postIds.firstIndex(of: post.id).map { $0 + 1 }
+                                    ?? ((poolVM.activePoolPage - 1) * 75 + index + 1)
                                 VStack(spacing: 4) {
                                     PostThumbnailCard(
                                         post: post,

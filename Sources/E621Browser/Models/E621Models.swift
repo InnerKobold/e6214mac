@@ -505,6 +505,59 @@ struct E621Post: Codable, Identifiable, Hashable {
         }
         return "\(base).\(fileExtension)"
     }
+
+    func matchesBlacklistRule(_ rule: String, tagSet: Set<String>? = nil) -> Bool {
+        let tokens = rule
+            .lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+        guard !tokens.isEmpty else { return false }
+        let resolvedTags = tagSet ?? tags.allTagsLowercased
+        for token in tokens {
+            if token.hasPrefix("-"), token.count > 1 {
+                let inner = String(token.dropFirst())
+                if matchesBlacklistToken(inner, tagSet: resolvedTags) {
+                    return false
+                }
+            } else {
+                if !matchesBlacklistToken(token, tagSet: resolvedTags) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    private func matchesBlacklistToken(_ token: String, tagSet: Set<String>) -> Bool {
+        if token.hasPrefix("rating:") {
+            let value = String(token.dropFirst("rating:".count))
+            switch value {
+            case "s", "safe": return rating.lowercased() == "s"
+            case "q", "questionable": return rating.lowercased() == "q"
+            case "e", "explicit": return rating.lowercased() == "e"
+            default: return false
+            }
+        }
+        if token.hasPrefix("type:") {
+            let ext = String(token.dropFirst("type:".count))
+            return fileExtension.lowercased() == ext
+        }
+        if token.hasPrefix("filetype:") {
+            let ext = String(token.dropFirst("filetype:".count))
+            return fileExtension.lowercased() == ext
+        }
+        if token.hasPrefix("id:") {
+            let idStr = String(token.dropFirst("id:".count))
+            return String(id) == idStr
+        }
+        return tagSet.contains(token)
+    }
+
+    func isBlacklisted(rules: [String], enabled: Bool) -> Bool {
+        guard enabled, !rules.isEmpty else { return false }
+        let tagSet = tags.allTagsLowercased
+        return rules.contains { matchesBlacklistRule($0, tagSet: tagSet) }
+    }
 }
 
 struct PostFile: Codable, Hashable {
@@ -711,6 +764,16 @@ struct PostTags: Codable, Hashable {
         if !lore.isEmpty { result.append((.lore, lore)) }
         if !meta.isEmpty { result.append((.meta, meta)) }
         return result
+    }
+
+    var allTagsLowercased: Set<String> {
+        var set = Set<String>()
+        for list in [general, artist, contributor, copyright, character, species, invalid, meta, lore] {
+            for tag in list {
+                set.insert(tag.lowercased())
+            }
+        }
+        return set
     }
 }
 
@@ -1105,9 +1168,26 @@ struct DataImportSummary {
     let savedSearchesCount: Int
     let followedTagsCount: Int
     let followedPoolsCount: Int
+    let blacklistedTagsCount: Int
+
+    init(
+        savedSearchesCount: Int,
+        followedTagsCount: Int,
+        followedPoolsCount: Int,
+        blacklistedTagsCount: Int = 0
+    ) {
+        self.savedSearchesCount = savedSearchesCount
+        self.followedTagsCount = followedTagsCount
+        self.followedPoolsCount = followedPoolsCount
+        self.blacklistedTagsCount = blacklistedTagsCount
+    }
 
     var statusDescription: String {
-        "Loaded \(followedTagsCount) followed tag\(followedTagsCount == 1 ? "" : "s"), \(followedPoolsCount) followed pool\(followedPoolsCount == 1 ? "" : "s"), and \(savedSearchesCount) saved search\(savedSearchesCount == 1 ? "" : "es")."
+        var base = "Loaded \(followedTagsCount) followed tag\(followedTagsCount == 1 ? "" : "s"), \(followedPoolsCount) followed pool\(followedPoolsCount == 1 ? "" : "s"), and \(savedSearchesCount) saved search\(savedSearchesCount == 1 ? "" : "es")"
+        if blacklistedTagsCount > 0 {
+            base += ", plus \(blacklistedTagsCount) blacklisted tag\(blacklistedTagsCount == 1 ? "" : "s")"
+        }
+        return base + "."
     }
 }
 
@@ -1118,6 +1198,7 @@ struct E621UserDataBackup: Codable {
     var savedSearches: [String]
     var followedTags: [FollowedTagSubscription]
     var followedPools: [FollowedPoolSubscription]
+    var blacklistedTags: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case appName = "app_name"
@@ -1126,6 +1207,7 @@ struct E621UserDataBackup: Codable {
         case savedSearches = "saved_searches"
         case followedTags = "followed_tags"
         case followedPools = "followed_pools"
+        case blacklistedTags = "blacklisted_tags"
     }
 
     init(
@@ -1134,7 +1216,8 @@ struct E621UserDataBackup: Codable {
         exportedAt: Date = Date(),
         savedSearches: [String],
         followedTags: [FollowedTagSubscription],
-        followedPools: [FollowedPoolSubscription]
+        followedPools: [FollowedPoolSubscription],
+        blacklistedTags: [String] = []
     ) {
         self.appName = appName
         self.formatVersion = formatVersion
@@ -1142,6 +1225,7 @@ struct E621UserDataBackup: Codable {
         self.savedSearches = savedSearches
         self.followedTags = followedTags
         self.followedPools = followedPools
+        self.blacklistedTags = blacklistedTags
     }
 
     init(from decoder: Decoder) throws {
@@ -1152,5 +1236,6 @@ struct E621UserDataBackup: Codable {
         self.savedSearches = (try? c.decodeIfPresent([String].self, forKey: .savedSearches)) ?? []
         self.followedTags = (try? c.decodeIfPresent([FollowedTagSubscription].self, forKey: .followedTags)) ?? []
         self.followedPools = (try? c.decodeIfPresent([FollowedPoolSubscription].self, forKey: .followedPools)) ?? []
+        self.blacklistedTags = (try? c.decodeIfPresent([String].self, forKey: .blacklistedTags)) ?? []
     }
 }

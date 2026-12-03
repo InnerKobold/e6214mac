@@ -6,10 +6,14 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.9.0**
-- **GitHub Release Page**: [Release v1.9.0](https://github.com/InnerKobold/e6214mac/releases/tag/v1.9.0)
+### Latest Release: **v1.10.0**
+- **GitHub Release Page**: [Release v1.10.0](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.0)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.10.0
+- **Tag Blacklist & Live Filtering**: Add single tags, multi-tag AND rules, exclusions (`-tag`), ratings (`rating:e`), or file types (`type:webm`) to hide matching posts across Browse Uploads, My Favorites, Gallery View, Followed Tags, Followed Pools, and Pool Browser/Reader.
+- **Dedicated "Blacklist" Settings Tab & Quick Controls**: Manage rules with live e621 tag autocomplete in **Settings (`⌘,`) → Blacklist**, toggle or inspect hidden post counts directly from the Browse header bar, one-click blacklist/unblacklist tags from the Post Inspector, and include blacklisted tags in JSON backup export/import.
 
 #### What's New in v1.9.0
 - **Followed Tag Designated Folders & Tag Folders Settings Tab**: Assign a local folder on your Mac to any followed tag, manage assignments in the new **Settings (`⌘,`) → Tag Folders** tab, and one-click Quick Save new posts, individual posts, or all displayed tag sections straight into their designated folders (preserved in JSON backup export/import).

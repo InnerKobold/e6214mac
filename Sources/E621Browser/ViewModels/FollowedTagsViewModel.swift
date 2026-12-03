@@ -37,7 +37,7 @@ final class FollowedTagsViewModel: ObservableObject {
     var totalNewPostsCount: Int {
         var uniqueIds = Set<Int>()
         for sub in subscriptions {
-            for post in (newPostsBySubscriptionId[sub.id] ?? []) {
+            for post in (newPostsBySubscriptionId[sub.id] ?? []) where !AppSettings.shared.isPostBlacklisted(post) {
                 uniqueIds.insert(post.id)
             }
         }
@@ -45,7 +45,9 @@ final class FollowedTagsViewModel: ObservableObject {
     }
 
     func newCount(for subscriptionId: UUID) -> Int {
-        newPostsBySubscriptionId[subscriptionId]?.count ?? 0
+        (newPostsBySubscriptionId[subscriptionId] ?? [])
+            .filter { !AppSettings.shared.isPostBlacklisted($0) }
+            .count
     }
 
     func isPostNew(_ postId: Int, in subscriptionId: UUID? = nil) -> Bool {
@@ -72,7 +74,7 @@ final class FollowedTagsViewModel: ObservableObject {
         }
 
         return targetSubs.compactMap { sub in
-            let posts = sourceMap[sub.id] ?? []
+            let posts = (sourceMap[sub.id] ?? []).filter { !AppSettings.shared.isPostBlacklisted($0) }
             guard !posts.isEmpty else { return nil }
             return (sub, posts)
         }
@@ -99,14 +101,14 @@ final class FollowedTagsViewModel: ObservableObject {
         let sourceDictionaries = (feedFilter == .newOnly) ? newPostsBySubscriptionId : recentPostsBySubscriptionId
 
         if let selectedId = selectedSubscriptionId {
-            return sourceDictionaries[selectedId] ?? []
+            return (sourceDictionaries[selectedId] ?? []).filter { !AppSettings.shared.isPostBlacklisted($0) }
         }
 
         // Combine across all followed subscriptions, deduplicating by post ID and sorting newest first
         var seen = Set<Int>()
         var combined: [E621Post] = []
         for sub in subscriptions {
-            for post in (sourceDictionaries[sub.id] ?? []) {
+            for post in (sourceDictionaries[sub.id] ?? []) where !AppSettings.shared.isPostBlacklisted(post) {
                 if seen.insert(post.id).inserted {
                     combined.append(post)
                 }

@@ -604,6 +604,63 @@ struct MainBrowserView: View {
                         viewModel.performSearch()
                     }
                 }
+
+                Menu {
+                    Button {
+                        settings.blacklistEnabled.toggle()
+                    } label: {
+                        Label(
+                            settings.blacklistEnabled ? "Disable Blacklist" : "Enable Blacklist",
+                            systemImage: settings.blacklistEnabled ? "eye" : "eye.slash"
+                        )
+                    }
+
+                    Button {
+                        settings.selectedSettingsTab = 4
+                        viewModel.showSettingsSheet = true
+                    } label: {
+                        Label("Manage Blacklist…", systemImage: "slider.horizontal.3")
+                    }
+
+                    if !settings.blacklistedTags.isEmpty {
+                        Divider()
+                        Menu("Quick Remove Tag") {
+                            ForEach(settings.blacklistedTags.prefix(12), id: \.self) { rule in
+                                Button(role: .destructive) {
+                                    settings.removeBlacklistedTag(rule)
+                                } label: {
+                                    Label("Remove \"\(rule)\"", systemImage: "xmark.circle")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    let isActive = settings.blacklistEnabled && viewModel.hiddenByBlacklistCount > 0
+                    let tint: Color = !settings.blacklistEnabled
+                        ? .secondary
+                        : (viewModel.hiddenByBlacklistCount > 0 ? .orange : .cyan)
+                    HStack(spacing: 4) {
+                        Image(systemName: settings.blacklistEnabled ? "eye.slash.fill" : "eye")
+                            .font(.caption2)
+                        if !settings.blacklistEnabled {
+                            Text("Blacklist Off")
+                                .font(.caption.weight(.medium))
+                        } else if viewModel.hiddenByBlacklistCount > 0 {
+                            Text("\(viewModel.hiddenByBlacklistCount) Hidden")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                        } else {
+                            Text(settings.blacklistedTags.isEmpty ? "Blacklist" : "Blacklist (\(settings.blacklistedTags.count))")
+                                .font(.caption.weight(.medium).monospacedDigit())
+                        }
+                    }
+                    .foregroundStyle(isActive ? .white : (settings.blacklistEnabled ? .primary : .secondary))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .liquidGlassCapsule(isActive: isActive, tint: tint)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Configure tag blacklist or temporarily toggle filtering")
             }
         }
         .padding(.horizontal, 14)
@@ -684,14 +741,43 @@ struct MainBrowserView: View {
                 .liquidGlassPanel(cornerRadius: 20)
                 .padding(32)
             } else if viewModel.posts.isEmpty {
-                ContentUnavailableView(
-                    "No Posts Found",
-                    systemImage: "magnifyingglass",
-                    description: Text("No uploads matched \"\(viewModel.effectiveQuery)\".")
-                )
-                .padding(24)
-                .liquidGlassPanel(cornerRadius: 20)
-                .padding(32)
+                if viewModel.hiddenByBlacklistCount > 0 {
+                    ContentUnavailableView {
+                        Label("All \(viewModel.hiddenByBlacklistCount) Posts Hidden by Blacklist", systemImage: "eye.slash.fill")
+                    } description: {
+                        Text("Every post on Page \(viewModel.currentPage) matched your Tag Blacklist.")
+                    } actions: {
+                        HStack(spacing: 10) {
+                            Button("Disable Blacklist") {
+                                settings.blacklistEnabled = false
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .orange))
+
+                            Button("Manage Blacklist…") {
+                                settings.selectedSettingsTab = 4
+                                viewModel.showSettingsSheet = true
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
+
+                            Button("Next Page") {
+                                viewModel.nextPage()
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan, isProminent: true))
+                        }
+                    }
+                    .padding(24)
+                    .liquidGlassPanel(cornerRadius: 20)
+                    .padding(32)
+                } else {
+                    ContentUnavailableView(
+                        "No Posts Found",
+                        systemImage: "magnifyingglass",
+                        description: Text("No uploads matched \"\(viewModel.effectiveQuery)\".")
+                    )
+                    .padding(24)
+                    .liquidGlassPanel(cornerRadius: 20)
+                    .padding(32)
+                }
             } else if viewModel.layoutMode == .gallery {
                 PostGalleryView(viewModel: viewModel, showInspector: $showInspector)
             } else {
@@ -769,6 +855,12 @@ struct MainBrowserView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if viewModel.hiddenByBlacklistCount > 0 {
+                    Text("• \(viewModel.hiddenByBlacklistCount) hidden")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
             }
 
             Spacer()
@@ -801,7 +893,7 @@ struct MainBrowserView: View {
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
-                .disabled(viewModel.posts.isEmpty || viewModel.isLoading)
+                .disabled(viewModel.rawPosts.isEmpty || viewModel.isLoading)
                 .keyboardShortcut("]", modifiers: [.command])
             }
         }

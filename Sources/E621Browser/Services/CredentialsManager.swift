@@ -132,6 +132,18 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var blacklistEnabled: Bool {
+        didSet {
+            defaults.set(blacklistEnabled, forKey: "e621_blacklist_enabled")
+        }
+    }
+
+    @Published var blacklistedTags: [String] {
+        didSet {
+            defaults.set(blacklistedTags, forKey: "e621_blacklisted_tags")
+        }
+    }
+
     @Published var followedTags: [FollowedTagSubscription] {
         didSet {
             saveFollowedTagsToDefaults()
@@ -183,7 +195,7 @@ final class AppSettings: ObservableObject {
         let userPart = username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "anonymous_mac_user"
             : username.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "E621MacBrowser/1.9.0 (by \(userPart) on e621)"
+        return "E621MacBrowser/1.10.0 (by \(userPart) on e621)"
     }
 
     var downloadDirectoryURL: URL {
@@ -318,6 +330,12 @@ final class AppSettings: ObservableObject {
             "order:favcount rating:s",
             "animated"
         ]
+        if defaults.object(forKey: "e621_blacklist_enabled") != nil {
+            self.blacklistEnabled = defaults.bool(forKey: "e621_blacklist_enabled")
+        } else {
+            self.blacklistEnabled = true
+        }
+        self.blacklistedTags = defaults.stringArray(forKey: "e621_blacklisted_tags") ?? []
         if let data = defaults.data(forKey: "e621_followed_tag_subscriptions"),
            let decoded = try? JSONDecoder().decode([FollowedTagSubscription].self, from: data) {
             self.followedTags = decoded
@@ -369,6 +387,63 @@ final class AppSettings: ObservableObject {
 
     func isSavedSearch(_ query: String) -> Bool {
         savedSearches.contains(query.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    // MARK: - Tag Blacklist
+
+    private func normalizeBlacklistRule(_ rule: String) -> String {
+        rule
+            .split(whereSeparator: { $0.isWhitespace })
+            .map { $0.lowercased() }
+            .joined(separator: " ")
+    }
+
+    func isTagBlacklisted(_ rule: String) -> Bool {
+        let normalized = normalizeBlacklistRule(rule)
+        guard !normalized.isEmpty else { return false }
+        return blacklistedTags.contains { normalizeBlacklistRule($0) == normalized }
+    }
+
+    @discardableResult
+    func addBlacklistedTags(from rawInput: String) -> Int {
+        let entries = rawInput.components(separatedBy: CharacterSet(charactersIn: "\r\n,"))
+        var updated = blacklistedTags
+        var addedCount = 0
+
+        for entry in entries {
+            let normalized = normalizeBlacklistRule(entry)
+            guard !normalized.isEmpty else { continue }
+            if !updated.contains(where: { normalizeBlacklistRule($0) == normalized }) {
+                updated.insert(normalized, at: 0)
+                addedCount += 1
+            }
+        }
+
+        if addedCount > 0 {
+            blacklistedTags = updated
+        }
+        return addedCount
+    }
+
+    func removeBlacklistedTag(_ rule: String) {
+        let normalized = normalizeBlacklistRule(rule)
+        blacklistedTags.removeAll { normalizeBlacklistRule($0) == normalized }
+    }
+
+    func toggleBlacklistedTag(_ rule: String) {
+        if isTagBlacklisted(rule) {
+            removeBlacklistedTag(rule)
+        } else {
+            addBlacklistedTags(from: rule)
+        }
+    }
+
+    func clearBlacklist() {
+        blacklistedTags = []
+    }
+
+    func isPostBlacklisted(_ post: E621Post) -> Bool {
+        post.isBlacklisted(rules: blacklistedTags, enabled: blacklistEnabled)
     }
 
     // MARK: - Followed Tag Subscriptions
@@ -597,7 +672,8 @@ final class AppSettings: ObservableObject {
         let backup = E621UserDataBackup(
             savedSearches: savedSearches,
             followedTags: followedTags,
-            followedPools: followedPools
+            followedPools: followedPools,
+            blacklistedTags: blacklistedTags
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -622,6 +698,7 @@ final class AppSettings: ObservableObject {
             savedSearches = backup.savedSearches
             followedTags = backup.followedTags
             followedPools = backup.followedPools
+            blacklistedTags = backup.blacklistedTags.map { normalizeBlacklistRule($0) }.filter { !$0.isEmpty }
 
         case .merge:
             // 1. Merge Saved Searches (case-insensitively deduplicated)
@@ -683,13 +760,25 @@ final class AppSettings: ObservableObject {
                 }
             }
             followedPools = mergedPools
+
+            // 4. Merge Blacklisted Tags
+            var mergedBlacklist = blacklistedTags
+            for rule in backup.blacklistedTags {
+                let normalized = normalizeBlacklistRule(rule)
+                guard !normalized.isEmpty else { continue }
+                if !mergedBlacklist.contains(where: { normalizeBlacklistRule($0) == normalized }) {
+                    mergedBlacklist.append(normalized)
+                }
+            }
+            blacklistedTags = mergedBlacklist
         }
 
         NotificationCenter.default.post(name: .didImportTagsAndPoolsData, object: nil)
         return DataImportSummary(
             savedSearchesCount: backup.savedSearches.count,
             followedTagsCount: backup.followedTags.count,
-            followedPoolsCount: backup.followedPools.count
+            followedPoolsCount: backup.followedPools.count,
+            blacklistedTagsCount: backup.blacklistedTags.count
         )
     }
 

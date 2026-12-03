@@ -13,6 +13,9 @@ struct SettingsView: View {
     @ViewState private var backupStatusMessage: String?
     @ViewState private var backupStatusSucceeded: Bool = true
 
+    @ViewState private var blacklistInput: String = ""
+    @ViewState private var blacklistAutocomplete: [AutocompleteTag] = []
+
     private let availableTokens = [
         "{md5}", "{id}", "{artist}", "{character}", "{species}", "{copyright}", "{rating}", "{score}"
     ]
@@ -44,11 +47,17 @@ struct SettingsView: View {
                     }
                     .tag(3)
 
+                blacklistTab
+                    .tabItem {
+                        Label("Blacklist", systemImage: "eye.slash.fill")
+                    }
+                    .tag(4)
+
                 dataBackupTab
                     .tabItem {
                         Label("Data & Backup", systemImage: "externaldrive.fill.badge.checkmark")
                     }
-                    .tag(4)
+                    .tag(5)
             }
             .padding(.top, 8)
 
@@ -64,7 +73,7 @@ struct SettingsView: View {
                 .padding(12)
             }
         }
-        .frame(width: 640, height: onDismiss != nil ? 520 : 480)
+        .frame(width: 680, height: onDismiss != nil ? 520 : 480)
     }
 
     // MARK: - Tab 1: Account & Browsing
@@ -509,7 +518,163 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: - Tab 5: Data & Backup
+    // MARK: - Tab 5: Blacklist
+
+    private var blacklistTab: some View {
+        Form {
+            Section {
+                Toggle("Enable Tag Blacklist", isOn: $settings.blacklistEnabled)
+
+                HStack(spacing: 8) {
+                    TextField(
+                        "Add tag or rule (e.g., gore, feral rating:e, type:webm)…",
+                        text: $blacklistInput
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        submitBlacklistInput()
+                    }
+
+                    Button("Add") {
+                        submitBlacklistInput()
+                    }
+                    .disabled(blacklistInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                if !blacklistAutocomplete.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Text("Suggestions:")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            ForEach(blacklistAutocomplete) { suggestion in
+                                Button {
+                                    applyBlacklistAutocomplete(suggestion)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(suggestion.categoryColor)
+                                            .frame(width: 6, height: 6)
+                                        Text(suggestion.name)
+                                            .font(.caption)
+                                    }
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Tag Blacklist")
+            } footer: {
+                Text("Posts matching any rule are hidden across Browse, Favorites, Followed Tags, and Pools. Supports single tags (tag_name), multi-tag rules (tag1 tag2), exclusions (tag1 -tag2), ratings (rating:e), and file types (type:webm). Separate multiple entries with commas.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                if settings.blacklistedTags.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No Blacklisted Tags Yet")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Add tags above or click any tag pill in the Post Inspector and choose \"Add to Blacklist\".")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    ForEach(settings.blacklistedTags, id: \.self) { rule in
+                        HStack(spacing: 10) {
+                            Image(systemName: settings.blacklistEnabled ? "eye.slash.fill" : "eye.slash")
+                                .font(.caption)
+                                .foregroundStyle(settings.blacklistEnabled ? .orange : .secondary)
+
+                            Text(rule)
+                                .font(.body.monospaced())
+                                .foregroundStyle(settings.blacklistEnabled ? .primary : .secondary)
+                                .lineLimit(1)
+
+                            Spacer()
+
+                            Button(role: .destructive) {
+                                settings.removeBlacklistedTag(rule)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove \"\(rule)\" from blacklist")
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    HStack {
+                        Spacer()
+                        Button("Clear All Blacklisted Tags", role: .destructive) {
+                            settings.clearBlacklist()
+                        }
+                    }
+                }
+            } header: {
+                Text("Blacklisted Tags & Rules (\(settings.blacklistedTags.count))")
+            }
+        }
+        .formStyle(.grouped)
+        .task(id: blacklistInput) {
+            await loadBlacklistAutocomplete(for: blacklistInput)
+        }
+    }
+
+    private func submitBlacklistInput() {
+        let added = settings.addBlacklistedTags(from: blacklistInput)
+        if added > 0 || !blacklistInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            blacklistInput = ""
+            blacklistAutocomplete = []
+        }
+    }
+
+    private func applyBlacklistAutocomplete(_ suggestion: AutocompleteTag) {
+        let trimmed = blacklistInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = trimmed.components(separatedBy: ",")
+        if parts.isEmpty {
+            blacklistInput = suggestion.name
+        } else {
+            let lastSegment = parts.removeLast()
+            var words = lastSegment.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+            if words.isEmpty {
+                words.append(suggestion.name)
+            } else {
+                let lastWord = words.removeLast()
+                let prefix = lastWord.hasPrefix("-") ? "-" : ""
+                words.append(prefix + suggestion.name)
+            }
+            parts.append(words.joined(separator: " "))
+            blacklistInput = parts.joined(separator: ", ")
+        }
+        blacklistAutocomplete = []
+    }
+
+    private func loadBlacklistAutocomplete(for input: String) async {
+        let lastSegment = input.components(separatedBy: ",").last ?? ""
+        let rawToken = lastSegment.split(separator: " ", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        var prefix = rawToken
+        if prefix.hasPrefix("-") {
+            prefix.removeFirst()
+        }
+        guard prefix.count >= 2, !prefix.contains(":") else {
+            blacklistAutocomplete = []
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        if let results = try? await E621APIClient.shared.autocompleteTags(prefix: prefix),
+           !Task.isCancelled {
+            blacklistAutocomplete = Array(results.prefix(6))
+        }
+    }
+
+    // MARK: - Tab 6: Data & Backup
 
     private var dataBackupTab: some View {
         Form {
@@ -526,6 +691,10 @@ struct SettingsView: View {
                     Text("\(settings.savedSearches.count)")
                         .font(.body.monospacedDigit().weight(.semibold))
                 }
+                LabeledContent("Blacklisted Tags & Rules") {
+                    Text("\(settings.blacklistedTags.count)")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                }
             }
 
             Section {
@@ -533,7 +702,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Export Tags & Pools Backup (.json)")
                             .font(.body.weight(.medium))
-                        Text("Saves all followed tags, followed pools, upload history baselines, and pinned sidebar searches to a portable JSON file.")
+                        Text("Saves all followed tags, followed pools, blacklisted tags, upload history baselines, and pinned sidebar searches to a portable JSON file.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -561,8 +730,8 @@ struct SettingsView: View {
                             .font(.body.weight(.medium))
                         Text(
                             importMode == .merge
-                                ? "Merges imported tags, pools, and saved searches with your existing list without removing current items."
-                                : "Replaces your current followed tags, followed pools, and saved searches with the imported file."
+                                ? "Merges imported tags, pools, blacklisted tags, and saved searches with your existing list without removing current items."
+                                : "Replaces your current followed tags, followed pools, blacklisted tags, and saved searches with the imported file."
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)

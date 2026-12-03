@@ -32,7 +32,9 @@ final class BrowserViewModel: ObservableObject {
     @Published var currentPage: Int = 1
     @Published var thumbnailSize: Double = 185
 
+    @Published var rawPosts: [E621Post] = []
     @Published var posts: [E621Post] = []
+    @Published var hiddenByBlacklistCount: Int = 0
     @Published var selectedPost: E621Post?
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
@@ -58,6 +60,7 @@ final class BrowserViewModel: ObservableObject {
 
     private var fetchTask: Task<Void, Never>?
     private var hasPerformedInitialLoad: Bool = false
+    private var cancellables = Set<AnyCancellable>()
 
     var isUsingRecentlyFavoritedOrder: Bool {
         guard case .favorites = sidebarSelection else { return false }
@@ -101,7 +104,32 @@ final class BrowserViewModel: ObservableObject {
         return parts.joined(separator: " ")
     }
 
-    init() {}
+    init() {
+        Publishers.CombineLatest(
+            AppSettings.shared.$blacklistedTags,
+            AppSettings.shared.$blacklistEnabled
+        )
+        .dropFirst()
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _, _ in
+            self?.applyBlacklistFilter()
+        }
+        .store(in: &cancellables)
+    }
+
+    func applyBlacklistFilter() {
+        let filtered = rawPosts.filter { !AppSettings.shared.isPostBlacklisted($0) }
+        posts = filtered
+        hiddenByBlacklistCount = max(0, rawPosts.count - filtered.count)
+
+        if let currentSelected = selectedPost {
+            if let updated = filtered.first(where: { $0.id == currentSelected.id }) {
+                selectedPost = updated
+            } else if AppSettings.shared.isPostBlacklisted(currentSelected) {
+                selectedPost = filtered.first
+            }
+        }
+    }
 
     func ensureInitialLoad() async {
         guard !hasPerformedInitialLoad else { return }
@@ -201,7 +229,9 @@ final class BrowserViewModel: ObservableObject {
         }
 
         if case .favorites = sidebarSelection, !AppSettings.shared.hasCredentials {
+            rawPosts = []
             posts = []
+            hiddenByBlacklistCount = 0
             selectedPost = nil
             isLoading = false
             errorMessage = "Enter your e621 Username and API Key in Settings (⌘,) to browse your Favorites."
@@ -229,12 +259,13 @@ final class BrowserViewModel: ObservableObject {
                     fetched = try await E621APIClient.shared.fetchPosts(tags: query, page: page, limit: limit)
                 }
                 guard !Task.isCancelled else { return }
-                self.posts = fetched
+                self.rawPosts = fetched
+                self.applyBlacklistFilter()
                 if let currentSelected = self.selectedPost,
-                   let updated = fetched.first(where: { $0.id == currentSelected.id }) {
+                   let updated = self.posts.first(where: { $0.id == currentSelected.id }) {
                     self.selectedPost = updated
                 } else {
-                    self.selectedPost = fetched.first
+                    self.selectedPost = self.posts.first
                 }
                 self.isLoading = false
             } catch {
@@ -248,7 +279,7 @@ final class BrowserViewModel: ObservableObject {
     }
 
     func nextPage() {
-        guard !isLoading && !posts.isEmpty else { return }
+        guard !isLoading && !rawPosts.isEmpty else { return }
         currentPage += 1
         Task { await loadPosts(resetPage: false) }
     }
@@ -326,6 +357,10 @@ final class BrowserViewModel: ObservableObject {
     }
 
     private func updatePostInState(id: Int, isFavorited: Bool, favDelta: Int) {
+        if let rawIdx = rawPosts.firstIndex(where: { $0.id == id }) {
+            rawPosts[rawIdx].isFavorited = isFavorited
+            rawPosts[rawIdx].favCount = max(0, rawPosts[rawIdx].favCount + favDelta)
+        }
         if let idx = posts.firstIndex(where: { $0.id == id }) {
             posts[idx].isFavorited = isFavorited
             posts[idx].favCount = max(0, posts[idx].favCount + favDelta)
@@ -351,6 +386,9 @@ final class BrowserViewModel: ObservableObject {
         var mod = updated
         if let forceFavorited {
             mod.isFavorited = forceFavorited
+        }
+        if let rawIdx = rawPosts.firstIndex(where: { $0.id == mod.id }) {
+            rawPosts[rawIdx] = mod
         }
         if let idx = posts.firstIndex(where: { $0.id == mod.id }) {
             posts[idx] = mod

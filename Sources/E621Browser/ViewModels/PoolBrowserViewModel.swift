@@ -30,6 +30,14 @@ final class PoolBrowserViewModel: ObservableObject {
         return max(1, Int(ceil(Double(pool.postIds.count) / Double(postsPerPoolPage))))
     }
 
+    var visibleActivePoolPosts: [E621Post] {
+        activePoolPosts.filter { !AppSettings.shared.isPostBlacklisted($0) }
+    }
+
+    var hiddenActivePoolPostsCount: Int {
+        max(0, activePoolPosts.count - visibleActivePoolPosts.count)
+    }
+
     func ensureInitialLoad() async {
         guard !hasLoadedInitially else { return }
         hasLoadedInitially = true

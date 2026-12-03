@@ -424,6 +424,20 @@ struct PostDetailInspectorView: View {
                                     )
                                 }
                                 Button {
+                                    let wasBlacklisted = AppSettings.shared.isTagBlacklisted(tag)
+                                    AppSettings.shared.toggleBlacklistedTag(tag)
+                                    viewModel.showToast(
+                                        wasBlacklisted
+                                            ? "Removed \"\(tag)\" from Blacklist"
+                                            : "Added \"\(tag)\" to Blacklist"
+                                    )
+                                } label: {
+                                    Label(
+                                        AppSettings.shared.isTagBlacklisted(tag) ? "Remove \"\(tag)\" from Blacklist" : "Add \"\(tag)\" to Blacklist",
+                                        systemImage: AppSettings.shared.isTagBlacklisted(tag) ? "eye" : "eye.slash"
+                                    )
+                                }
+                                Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(tag, forType: .string)
                                 } label: {

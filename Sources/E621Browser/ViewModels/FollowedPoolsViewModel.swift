@@ -36,13 +36,15 @@ final class FollowedPoolsViewModel: ObservableObject {
     var totalNewPagesCount: Int {
         var total = 0
         for sub in subscriptions {
-            total += (newPostsByPoolId[sub.poolId]?.count ?? 0)
+            total += newCount(for: sub.poolId)
         }
         return total
     }
 
     func newCount(for poolId: Int) -> Int {
-        newPostsByPoolId[poolId]?.count ?? 0
+        (newPostsByPoolId[poolId] ?? [])
+            .filter { !AppSettings.shared.isPostBlacklisted($0) }
+            .count
     }
 
     func isPostNew(_ postId: Int, in poolId: Int) -> Bool {
@@ -74,7 +76,7 @@ final class FollowedPoolsViewModel: ObservableObject {
         }
 
         return targetSubs.compactMap { sub in
-            let posts = sourceMap[sub.poolId] ?? []
+            let posts = (sourceMap[sub.poolId] ?? []).filter { !AppSettings.shared.isPostBlacklisted($0) }
             guard !posts.isEmpty else { return nil }
             return (sub, posts)
         }
