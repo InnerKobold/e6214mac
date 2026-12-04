@@ -6,10 +6,14 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.10.0**
-- **GitHub Release Page**: [Release v1.10.0](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.0)
+### Latest Release: **v1.10.1**
+- **GitHub Release Page**: [Release v1.10.1](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.1)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.10.1
+- **Persistent Browsing View Settings**: Thumbnail grid size, left sidebar visibility & width, right Post Inspector visibility & width, Grid/Gallery layout mode, browse rating filter, and main window size/position now persist across app quits and relaunches.
+- **Compact Color-Coded Rating Buttons**: Redesigned the search bar rating filter into compact color-coded buttons — Green (`S`) for Safe, Yellow (`Q`) for Questionable, Red (`E`) for Explicit, and a split Green+Yellow (`S|Q`) button for Safe + Questionable — inside a responsive filter bar.
 
 #### What's New in v1.10.0
 - **Tag Blacklist & Live Filtering**: Add single tags, multi-tag AND rules, exclusions (`-tag`), ratings (`rating:e`), or file types (`type:webm`) to hide matching posts across Browse Uploads, My Favorites, Gallery View, Followed Tags, Followed Pools, and Pool Browser/Reader.

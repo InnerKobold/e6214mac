@@ -26,11 +26,25 @@ final class BrowserViewModel: ObservableObject {
     }
 
     @Published var searchText: String = ""
-    @Published var ratingFilter: PostRatingFilter = .all
+    @Published var ratingFilter: PostRatingFilter = AppSettings.shared.browsingRatingFilter {
+        didSet {
+            if sidebarSelection != .favorites {
+                AppSettings.shared.browsingRatingFilter = ratingFilter
+            }
+        }
+    }
     @Published var sortOrder: PostSortOrder = AppSettings.shared.defaultSortOrder
-    @Published var layoutMode: BrowseLayoutMode = .grid
+    @Published var layoutMode: BrowseLayoutMode = AppSettings.shared.browseLayoutMode {
+        didSet {
+            AppSettings.shared.browseLayoutMode = layoutMode
+        }
+    }
     @Published var currentPage: Int = 1
-    @Published var thumbnailSize: Double = 185
+    @Published var thumbnailSize: Double = AppSettings.shared.thumbnailSize {
+        didSet {
+            AppSettings.shared.thumbnailSize = thumbnailSize
+        }
+    }
 
     @Published var rawPosts: [E621Post] = []
     @Published var posts: [E621Post] = []
@@ -140,6 +154,7 @@ final class BrowserViewModel: ObservableObject {
     private func handleSidebarChange() {
         switch sidebarSelection {
         case .browse:
+            ratingFilter = AppSettings.shared.browsingRatingFilter
             Task { await loadPosts(resetPage: true) }
         case .favorites:
             searchText = ""

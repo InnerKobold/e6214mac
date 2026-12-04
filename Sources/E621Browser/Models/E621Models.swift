@@ -21,7 +21,7 @@ enum E621Host: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-enum PostRatingFilter: String, CaseIterable, Identifiable {
+enum PostRatingFilter: String, CaseIterable, Identifiable, Codable {
     case all = "All"
     case safe = "Safe"
     case questionable = "Questionable"

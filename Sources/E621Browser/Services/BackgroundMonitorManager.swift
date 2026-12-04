@@ -124,6 +124,9 @@ final class BackgroundMonitorManager: NSObject, ObservableObject, NSMenuDelegate
 
     private func installWindowCloseInterceptor(on window: NSWindow) {
         window.isReleasedWhenClosed = false
+        if window.frameAutosaveName.isEmpty {
+            window.setFrameAutosaveName("E621BrowserMainWindow")
+        }
         if !(window.delegate is MainWindowCloseInterceptorDelegate) {
             let proxy = MainWindowCloseInterceptorDelegate(originalDelegate: window.delegate)
             windowDelegateProxy = proxy

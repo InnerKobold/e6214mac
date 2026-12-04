@@ -186,6 +186,85 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var showInspector: Bool {
+        didSet {
+            defaults.set(showInspector, forKey: "e621_show_inspector")
+        }
+    }
+
+    var isSidebarVisible: Bool {
+        get {
+            defaults.object(forKey: "e621_sidebar_visible") != nil
+                ? defaults.bool(forKey: "e621_sidebar_visible")
+                : true
+        }
+        set {
+            defaults.set(newValue, forKey: "e621_sidebar_visible")
+        }
+    }
+
+    var thumbnailSize: Double {
+        get {
+            let stored = defaults.object(forKey: "e621_thumbnail_size") != nil
+                ? defaults.double(forKey: "e621_thumbnail_size")
+                : 185.0
+            return min(max(stored, 130.0), 300.0)
+        }
+        set {
+            defaults.set(min(max(newValue, 130.0), 300.0), forKey: "e621_thumbnail_size")
+        }
+    }
+
+    var browseLayoutMode: BrowseLayoutMode {
+        get {
+            if let raw = defaults.string(forKey: "e621_browse_layout_mode"),
+               let parsed = BrowseLayoutMode(rawValue: raw) {
+                return parsed
+            }
+            return .grid
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: "e621_browse_layout_mode")
+        }
+    }
+
+    var browsingRatingFilter: PostRatingFilter {
+        get {
+            if let raw = defaults.string(forKey: "e621_browsing_rating_filter"),
+               let parsed = PostRatingFilter(rawValue: raw) {
+                return parsed
+            }
+            return .all
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: "e621_browsing_rating_filter")
+        }
+    }
+
+    var savedSidebarWidth: Double {
+        get {
+            let stored = defaults.object(forKey: "e621_sidebar_width") != nil
+                ? defaults.double(forKey: "e621_sidebar_width")
+                : 220.0
+            return min(max(stored, 195.0), 265.0)
+        }
+        set {
+            defaults.set(min(max(newValue, 195.0), 265.0), forKey: "e621_sidebar_width")
+        }
+    }
+
+    var savedInspectorWidth: Double {
+        get {
+            let stored = defaults.object(forKey: "e621_inspector_width") != nil
+                ? defaults.double(forKey: "e621_inspector_width")
+                : 430.0
+            return min(max(stored, 340.0), 640.0)
+        }
+        set {
+            defaults.set(min(max(newValue, 340.0), 640.0), forKey: "e621_inspector_width")
+        }
+    }
+
     var hasCredentials: Bool {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -195,7 +274,7 @@ final class AppSettings: ObservableObject {
         let userPart = username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "anonymous_mac_user"
             : username.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "E621MacBrowser/1.10.0 (by \(userPart) on e621)"
+        return "E621MacBrowser/1.10.1 (by \(userPart) on e621)"
     }
 
     var downloadDirectoryURL: URL {
@@ -371,6 +450,11 @@ final class AppSettings: ObservableObject {
         }
         let savedInterval = defaults.integer(forKey: "e621_background_check_interval_minutes")
         self.backgroundCheckIntervalMinutes = savedInterval > 0 ? savedInterval : 15
+        if defaults.object(forKey: "e621_show_inspector") != nil {
+            self.showInspector = defaults.bool(forKey: "e621_show_inspector")
+        } else {
+            self.showInspector = true
+        }
         self.apiKey = ""
         self.apiKey = loadAPIKeyFromKeychain()
     }

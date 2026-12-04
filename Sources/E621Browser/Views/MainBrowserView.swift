@@ -9,13 +9,26 @@ struct MainBrowserView: View {
     @ObservedObject private var followedTagsVM = FollowedTagsViewModel.shared
     @ObservedObject private var followedPoolsVM = FollowedPoolsViewModel.shared
     @ObservedObject private var monitor = BackgroundMonitorManager.shared
-    @ViewState private var showInspector: Bool = true
+    @ViewState private var columnVisibility: NavigationSplitViewVisibility = AppSettings.shared.isSidebarVisible ? .all : .detailOnly
     @FocusState private var isSearchFieldFocused: Bool
 
+    private let initialSidebarWidth: Double = AppSettings.shared.savedSidebarWidth
+    private let initialInspectorWidth: Double = AppSettings.shared.savedInspectorWidth
+
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebarContent
-                .navigationSplitViewColumnWidth(min: 195, ideal: 220, max: 265)
+                .navigationSplitViewColumnWidth(min: 195, ideal: initialSidebarWidth, max: 265)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onChange(of: geo.size.width) { _, newWidth in
+                                if newWidth >= 195 && newWidth <= 265 {
+                                    AppSettings.shared.savedSidebarWidth = newWidth
+                                }
+                            }
+                    }
+                )
         } detail: {
             HSplitView {
                 Group {
@@ -25,7 +38,7 @@ struct MainBrowserView: View {
                             followedVM: followedTagsVM,
                             browserVM: viewModel,
                             massDownloaderVM: massDownloaderVM,
-                            showInspector: $showInspector
+                            showInspector: $settings.showInspector
                         )
                     case .massDownloader:
                         MassDownloaderView(downloaderVM: massDownloaderVM, browserVM: viewModel)
@@ -34,7 +47,7 @@ struct MainBrowserView: View {
                             poolVM: poolBrowserVM,
                             browserVM: viewModel,
                             massDownloaderVM: massDownloaderVM,
-                            showInspector: $showInspector
+                            showInspector: $settings.showInspector
                         )
                     case .followedPools:
                         FollowedPoolsView(
@@ -42,7 +55,7 @@ struct MainBrowserView: View {
                             poolBrowserVM: poolBrowserVM,
                             browserVM: viewModel,
                             massDownloaderVM: massDownloaderVM,
-                            showInspector: $showInspector
+                            showInspector: $settings.showInspector
                         )
                     case .poolDownloader:
                         PoolDownloaderView(
@@ -55,38 +68,52 @@ struct MainBrowserView: View {
                 }
                 .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
 
-                if showInspector {
-                    if let selected = viewModel.selectedPost {
-                        let isGalleryActiveOnFeed = (
-                            viewModel.layoutMode == .gallery &&
-                            viewModel.sidebarSelection != .pools &&
-                            viewModel.sidebarSelection != .followedPools &&
-                            viewModel.sidebarSelection != .followedTags &&
-                            viewModel.sidebarSelection != .poolDownloader &&
-                            viewModel.sidebarSelection != .massDownloader
-                        )
-                        PostDetailInspectorView(
-                            post: selected,
-                            viewModel: viewModel,
-                            showMediaPreview: !isGalleryActiveOnFeed
-                        )
-                        .frame(minWidth: 340, idealWidth: 430, maxWidth: 640)
-                    } else {
-                        ZStack {
-                            LiquidGlassCanvasBackground()
-                            ContentUnavailableView(
-                                "No Post Selected",
-                                systemImage: "photo.on.rectangle.angled",
-                                description: Text("Click any upload in the grid to inspect full media, tags, and favorite options.")
+                if settings.showInspector {
+                    Group {
+                        if let selected = viewModel.selectedPost {
+                            let isGalleryActiveOnFeed = (
+                                viewModel.layoutMode == .gallery &&
+                                viewModel.sidebarSelection != .pools &&
+                                viewModel.sidebarSelection != .followedPools &&
+                                viewModel.sidebarSelection != .followedTags &&
+                                viewModel.sidebarSelection != .poolDownloader &&
+                                viewModel.sidebarSelection != .massDownloader
                             )
-                            .padding(24)
-                            .liquidGlassPanel(cornerRadius: 20)
-                            .padding(24)
+                            PostDetailInspectorView(
+                                post: selected,
+                                viewModel: viewModel,
+                                showMediaPreview: !isGalleryActiveOnFeed
+                            )
+                        } else {
+                            ZStack {
+                                LiquidGlassCanvasBackground()
+                                ContentUnavailableView(
+                                    "No Post Selected",
+                                    systemImage: "photo.on.rectangle.angled",
+                                    description: Text("Click any upload in the grid to inspect full media, tags, and favorite options.")
+                                )
+                                .padding(24)
+                                .liquidGlassPanel(cornerRadius: 20)
+                                .padding(24)
+                            }
                         }
-                        .frame(minWidth: 320, idealWidth: 380, maxWidth: 500)
                     }
+                    .frame(minWidth: 340, idealWidth: initialInspectorWidth, maxWidth: 640)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onChange(of: geo.size.width) { _, newWidth in
+                                    if newWidth >= 340 && newWidth <= 640 {
+                                        AppSettings.shared.savedInspectorWidth = newWidth
+                                    }
+                                }
+                        }
+                    )
                 }
             }
+        }
+        .onChange(of: columnVisibility) { _, newVisibility in
+            AppSettings.shared.isSidebarVisible = (newVisibility != .detailOnly)
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -193,7 +220,7 @@ struct MainBrowserView: View {
 
                 Button {
                     withAnimation(.snappy) {
-                        showInspector.toggle()
+                        settings.showInspector.toggle()
                     }
                 } label: {
                     Label("Toggle Inspector", systemImage: "sidebar.right")
@@ -521,151 +548,291 @@ struct MainBrowserView: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                if settings.host == .e621 {
-                    HStack(spacing: 5) {
-                        Text("Rating:")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-
-                        ForEach(PostRatingFilter.allCases) { filter in
-                            let isSelected = viewModel.ratingFilter == filter
-                            Button {
-                                viewModel.ratingFilter = filter
-                                viewModel.performSearch()
-                            } label: {
-                                Text(filter.rawValue)
-                                    .font(.caption.weight(isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? .white : .primary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .liquidGlassCapsule(isActive: isSelected, tint: .cyan)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                } else {
-                    Label("e926 Safe Mode Active", systemImage: "checkmark.shield.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .liquidGlassCapsule(isActive: true, tint: .green)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    ratingFilterBar
+                    Spacer(minLength: 8)
+                    rightFilterControls
                 }
 
-                Spacer()
-
-                HStack(spacing: 4) {
-                    ForEach(BrowseLayoutMode.allCases) { mode in
-                        let isSelected = viewModel.layoutMode == mode
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                viewModel.layoutMode = mode
-                            }
-                        } label: {
-                            Label(mode.rawValue, systemImage: mode.iconName)
-                                .font(.caption.weight(isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? .white : .primary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .liquidGlassCapsule(isActive: isSelected, tint: .cyan)
-                        }
-                        .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 8) {
+                    ratingFilterBar
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        rightFilterControls
                     }
                 }
-
-                if viewModel.sidebarSelection == .favorites {
-                    if viewModel.isUsingRecentlyFavoritedOrder {
-                        Label("Recently Favorited", systemImage: "heart.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .liquidGlassCapsule(isActive: true, tint: .pink)
-                            .help("Favorites are sorted by most recently favorited")
-                    } else {
-                        Label("Filtered Favorites", systemImage: "line.3.horizontal.decrease.circle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .liquidGlassCapsule(isActive: true, tint: .cyan)
-                            .help("Showing filtered favorites — clear search and set Rating to All for Recently Favorited order")
-                    }
-                } else {
-                    Picker("Sort", selection: $viewModel.sortOrder) {
-                        ForEach(PostSortOrder.allCases) { order in
-                            Text(order.rawValue).tag(order)
-                        }
-                    }
-                    .controlSize(.small)
-                    .frame(width: 165)
-                    .onChange(of: viewModel.sortOrder) { _, _ in
-                        viewModel.performSearch()
-                    }
-                }
-
-                Menu {
-                    Button {
-                        settings.blacklistEnabled.toggle()
-                    } label: {
-                        Label(
-                            settings.blacklistEnabled ? "Disable Blacklist" : "Enable Blacklist",
-                            systemImage: settings.blacklistEnabled ? "eye" : "eye.slash"
-                        )
-                    }
-
-                    Button {
-                        settings.selectedSettingsTab = 4
-                        viewModel.showSettingsSheet = true
-                    } label: {
-                        Label("Manage Blacklist…", systemImage: "slider.horizontal.3")
-                    }
-
-                    if !settings.blacklistedTags.isEmpty {
-                        Divider()
-                        Menu("Quick Remove Tag") {
-                            ForEach(settings.blacklistedTags.prefix(12), id: \.self) { rule in
-                                Button(role: .destructive) {
-                                    settings.removeBlacklistedTag(rule)
-                                } label: {
-                                    Label("Remove \"\(rule)\"", systemImage: "xmark.circle")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    let isActive = settings.blacklistEnabled && viewModel.hiddenByBlacklistCount > 0
-                    let tint: Color = !settings.blacklistEnabled
-                        ? .secondary
-                        : (viewModel.hiddenByBlacklistCount > 0 ? .orange : .cyan)
-                    HStack(spacing: 4) {
-                        Image(systemName: settings.blacklistEnabled ? "eye.slash.fill" : "eye")
-                            .font(.caption2)
-                        if !settings.blacklistEnabled {
-                            Text("Blacklist Off")
-                                .font(.caption.weight(.medium))
-                        } else if viewModel.hiddenByBlacklistCount > 0 {
-                            Text("\(viewModel.hiddenByBlacklistCount) Hidden")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                        } else {
-                            Text(settings.blacklistedTags.isEmpty ? "Blacklist" : "Blacklist (\(settings.blacklistedTags.count))")
-                                .font(.caption.weight(.medium).monospacedDigit())
-                        }
-                    }
-                    .foregroundStyle(isActive ? .white : (settings.blacklistEnabled ? .primary : .secondary))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .liquidGlassCapsule(isActive: isActive, tint: tint)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Configure tag blacklist or temporarily toggle filtering")
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .liquidGlassPanel(cornerRadius: 16, tint: .cyan, tintOpacity: 0.03)
+    }
+
+    @ViewBuilder
+    private var ratingFilterBar: some View {
+        if settings.host == .e621 {
+            HStack(spacing: 5) {
+                Text("Rating:")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                ForEach(PostRatingFilter.allCases) { filter in
+                    ratingFilterButton(for: filter)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        } else {
+            Label("e926 Safe Mode Active", systemImage: "checkmark.shield.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.green)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .liquidGlassCapsule(isActive: true, tint: .green)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder
+    private var rightFilterControls: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(BrowseLayoutMode.allCases) { mode in
+                    let isSelected = viewModel.layoutMode == mode
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            viewModel.layoutMode = mode
+                        }
+                    } label: {
+                        Label(mode.rawValue, systemImage: mode.iconName)
+                            .font(.caption.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? .white : .primary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .liquidGlassCapsule(isActive: isSelected, tint: .cyan)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+
+            if viewModel.sidebarSelection == .favorites {
+                if viewModel.isUsingRecentlyFavoritedOrder {
+                    Label("Recently Favorited", systemImage: "heart.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .liquidGlassCapsule(isActive: true, tint: .pink)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help("Favorites are sorted by most recently favorited")
+                } else {
+                    Label("Filtered Favorites", systemImage: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .liquidGlassCapsule(isActive: true, tint: .cyan)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help("Showing filtered favorites — clear search and set Rating to All for Recently Favorited order")
+                }
+            } else {
+                Picker("Sort", selection: $viewModel.sortOrder) {
+                    ForEach(PostSortOrder.allCases) { order in
+                        Text(order.rawValue).tag(order)
+                    }
+                }
+                .controlSize(.small)
+                .frame(width: 145)
+                .onChange(of: viewModel.sortOrder) { _, _ in
+                    viewModel.performSearch()
+                }
+            }
+
+            Menu {
+                Button {
+                    settings.blacklistEnabled.toggle()
+                } label: {
+                    Label(
+                        settings.blacklistEnabled ? "Disable Blacklist" : "Enable Blacklist",
+                        systemImage: settings.blacklistEnabled ? "eye" : "eye.slash"
+                    )
+                }
+
+                Button {
+                    settings.selectedSettingsTab = 4
+                    viewModel.showSettingsSheet = true
+                } label: {
+                    Label("Manage Blacklist…", systemImage: "slider.horizontal.3")
+                }
+
+                if !settings.blacklistedTags.isEmpty {
+                    Divider()
+                    Menu("Quick Remove Tag") {
+                        ForEach(settings.blacklistedTags.prefix(12), id: \.self) { rule in
+                            Button(role: .destructive) {
+                                settings.removeBlacklistedTag(rule)
+                            } label: {
+                                Label("Remove \"\(rule)\"", systemImage: "xmark.circle")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                let isActive = settings.blacklistEnabled && viewModel.hiddenByBlacklistCount > 0
+                let tint: Color = !settings.blacklistEnabled
+                    ? .secondary
+                    : (viewModel.hiddenByBlacklistCount > 0 ? .orange : .cyan)
+                HStack(spacing: 4) {
+                    Image(systemName: settings.blacklistEnabled ? "eye.slash.fill" : "eye")
+                        .font(.caption2)
+                    if !settings.blacklistEnabled {
+                        Text("Blacklist Off")
+                            .font(.caption.weight(.medium))
+                    } else if viewModel.hiddenByBlacklistCount > 0 {
+                        Text("\(viewModel.hiddenByBlacklistCount) Hidden")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                    } else {
+                        Text(settings.blacklistedTags.isEmpty ? "Blacklist" : "Blacklist (\(settings.blacklistedTags.count))")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                    }
+                }
+                .lineLimit(1)
+                .foregroundStyle(isActive ? .white : (settings.blacklistEnabled ? .primary : .secondary))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .liquidGlassCapsule(isActive: isActive, tint: tint)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .help("Configure tag blacklist or temporarily toggle filtering")
+        }
+    }
+
+    @ViewBuilder
+    private func ratingFilterButton(for filter: PostRatingFilter) -> some View {
+        let isSelected = (viewModel.ratingFilter == filter)
+        let safeGreen = Color(red: 0.16, green: 0.76, blue: 0.36)
+        let questionableYellow = Color(red: 0.96, green: 0.78, blue: 0.14)
+        let explicitRed = Color(red: 0.90, green: 0.24, blue: 0.24)
+
+        Button {
+            viewModel.ratingFilter = filter
+            viewModel.performSearch()
+        } label: {
+            Group {
+                switch filter {
+                case .all:
+                    Text("All")
+                        .font(.caption.weight(isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? .white : .primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .liquidGlassCapsule(isActive: isSelected, tint: .cyan)
+
+                case .safe:
+                    singleColorRatingBadge(
+                        letter: "S",
+                        color: safeGreen,
+                        textColorWhenSelected: .white,
+                        textColorWhenUnselected: Color(red: 0.45, green: 0.94, blue: 0.58),
+                        isSelected: isSelected
+                    )
+
+                case .questionable:
+                    singleColorRatingBadge(
+                        letter: "Q",
+                        color: questionableYellow,
+                        textColorWhenSelected: .black.opacity(0.88),
+                        textColorWhenUnselected: Color(red: 1.0, green: 0.88, blue: 0.38),
+                        isSelected: isSelected
+                    )
+
+                case .explicit:
+                    singleColorRatingBadge(
+                        letter: "E",
+                        color: explicitRed,
+                        textColorWhenSelected: .white,
+                        textColorWhenUnselected: Color(red: 1.0, green: 0.50, blue: 0.48),
+                        isSelected: isSelected
+                    )
+
+                case .safeQuestionable:
+                    HStack(spacing: 0) {
+                        Text("S")
+                            .font(.caption.weight(.heavy))
+                            .foregroundStyle(isSelected ? Color.white : Color(red: 0.45, green: 0.94, blue: 0.58))
+                            .frame(width: 22, height: 22)
+                            .background(safeGreen.opacity(isSelected ? 0.92 : 0.30))
+
+                        Rectangle()
+                            .fill(Color.white.opacity(isSelected ? 0.45 : 0.25))
+                            .frame(width: 0.8, height: 22)
+
+                        Text("Q")
+                            .font(.caption.weight(.heavy))
+                            .foregroundStyle(isSelected ? Color.black.opacity(0.88) : Color(red: 1.0, green: 0.88, blue: 0.38))
+                            .frame(width: 22, height: 22)
+                            .background(questionableYellow.opacity(isSelected ? 0.94 : 0.30))
+                    }
+                    .clipShape(Capsule())
+                    .overlay {
+                        Capsule()
+                            .stroke(
+                                LinearGradient(
+                                    colors: isSelected
+                                        ? [Color.white.opacity(0.95), Color.white.opacity(0.70)]
+                                        : [safeGreen.opacity(0.75), questionableYellow.opacity(0.75)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ),
+                                lineWidth: isSelected ? 1.5 : 1.0
+                            )
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help(ratingFilterTooltip(for: filter))
+    }
+
+    private func singleColorRatingBadge(
+        letter: String,
+        color: Color,
+        textColorWhenSelected: Color,
+        textColorWhenUnselected: Color,
+        isSelected: Bool
+    ) -> some View {
+        Text(letter)
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(isSelected ? textColorWhenSelected : textColorWhenUnselected)
+            .frame(width: 28, height: 22)
+            .background(
+                Capsule()
+                    .fill(color.opacity(isSelected ? 0.92 : 0.28))
+            )
+            .overlay {
+                Capsule()
+                    .stroke(
+                        isSelected ? Color.white.opacity(0.92) : color.opacity(0.70),
+                        lineWidth: isSelected ? 1.5 : 1.0
+                    )
+            }
+    }
+
+    private func ratingFilterTooltip(for filter: PostRatingFilter) -> String {
+        switch filter {
+        case .all: return "All Ratings (Safe, Questionable, Explicit)"
+        case .safe: return "Safe Only (rating:s)"
+        case .questionable: return "Questionable Only (rating:q)"
+        case .explicit: return "Explicit Only (rating:e)"
+        case .safeQuestionable: return "Safe + Questionable (-rating:e)"
+        }
     }
 
     private var autocompleteOverlay: some View {
@@ -779,7 +946,7 @@ struct MainBrowserView: View {
                     .padding(32)
                 }
             } else if viewModel.layoutMode == .gallery {
-                PostGalleryView(viewModel: viewModel, showInspector: $showInspector)
+                PostGalleryView(viewModel: viewModel, showInspector: $settings.showInspector)
             } else {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
@@ -816,8 +983,8 @@ struct MainBrowserView: View {
                                     isFavoriting: viewModel.favoritingPostIds.contains(post.id),
                                     onSelect: {
                                         viewModel.selectedPost = post
-                                        if !showInspector {
-                                            showInspector = true
+                                        if !settings.showInspector {
+                                            settings.showInspector = true
                                         }
                                     },
                                     onToggleFavorite: {
