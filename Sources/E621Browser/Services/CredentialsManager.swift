@@ -246,10 +246,10 @@ final class AppSettings: ObservableObject {
             let stored = defaults.object(forKey: "e621_sidebar_width") != nil
                 ? defaults.double(forKey: "e621_sidebar_width")
                 : 220.0
-            return min(max(stored, 195.0), 265.0)
+            return min(max(stored, 180.0), 340.0)
         }
         set {
-            defaults.set(min(max(newValue, 195.0), 265.0), forKey: "e621_sidebar_width")
+            defaults.set(min(max(newValue, 180.0), 340.0), forKey: "e621_sidebar_width")
         }
     }
 
@@ -258,10 +258,10 @@ final class AppSettings: ObservableObject {
             let stored = defaults.object(forKey: "e621_inspector_width") != nil
                 ? defaults.double(forKey: "e621_inspector_width")
                 : 430.0
-            return min(max(stored, 340.0), 640.0)
+            return min(max(stored, 320.0), 760.0)
         }
         set {
-            defaults.set(min(max(newValue, 340.0), 640.0), forKey: "e621_inspector_width")
+            defaults.set(min(max(newValue, 320.0), 760.0), forKey: "e621_inspector_width")
         }
     }
 
@@ -274,7 +274,7 @@ final class AppSettings: ObservableObject {
         let userPart = username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "anonymous_mac_user"
             : username.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "E621MacBrowser/1.10.1 (by \(userPart) on e621)"
+        return "E621MacBrowser/1.10.2 (by \(userPart) on e621)"
     }
 
     var downloadDirectoryURL: URL {

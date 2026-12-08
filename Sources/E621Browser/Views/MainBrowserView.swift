@@ -1,4 +1,21 @@
 import SwiftUI
+import AppKit
+
+private final class HorizontalResizeCursorNSView: NSView {
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .resizeLeftRight)
+    }
+}
+
+private struct HorizontalResizeCursorView: NSViewRepresentable {
+    func makeNSView(context: Context) -> HorizontalResizeCursorNSView {
+        HorizontalResizeCursorNSView()
+    }
+
+    func updateNSView(_ nsView: HorizontalResizeCursorNSView, context: Context) {
+        nsView.window?.invalidateCursorRects(for: nsView)
+    }
+}
 
 struct MainBrowserView: View {
     @ObservedObject var viewModel: BrowserViewModel
@@ -10,107 +27,93 @@ struct MainBrowserView: View {
     @ObservedObject private var followedPoolsVM = FollowedPoolsViewModel.shared
     @ObservedObject private var monitor = BackgroundMonitorManager.shared
     @ViewState private var columnVisibility: NavigationSplitViewVisibility = AppSettings.shared.isSidebarVisible ? .all : .detailOnly
+    @ViewState private var inspectorWidth: Double = AppSettings.shared.savedInspectorWidth
+    @ViewState private var dragStartInspectorWidth: Double? = nil
+    @ViewState private var isHoveringInspectorDivider: Bool = false
     @FocusState private var isSearchFieldFocused: Bool
 
     private let initialSidebarWidth: Double = AppSettings.shared.savedSidebarWidth
-    private let initialInspectorWidth: Double = AppSettings.shared.savedInspectorWidth
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebarContent
-                .navigationSplitViewColumnWidth(min: 195, ideal: initialSidebarWidth, max: 265)
+                .navigationSplitViewColumnWidth(min: 180, ideal: initialSidebarWidth, max: 340)
                 .background(
                     GeometryReader { geo in
                         Color.clear
                             .onChange(of: geo.size.width) { _, newWidth in
-                                if newWidth >= 195 && newWidth <= 265 {
+                                if newWidth >= 180 && newWidth <= 340 {
                                     AppSettings.shared.savedSidebarWidth = newWidth
                                 }
                             }
                     }
                 )
         } detail: {
-            HSplitView {
-                Group {
-                    switch viewModel.sidebarSelection {
-                    case .followedTags:
-                        FollowedTagsView(
-                            followedVM: followedTagsVM,
-                            browserVM: viewModel,
-                            massDownloaderVM: massDownloaderVM,
-                            showInspector: $settings.showInspector
-                        )
-                    case .massDownloader:
-                        MassDownloaderView(downloaderVM: massDownloaderVM, browserVM: viewModel)
-                    case .pools:
-                        PoolBrowserView(
-                            poolVM: poolBrowserVM,
-                            browserVM: viewModel,
-                            massDownloaderVM: massDownloaderVM,
-                            showInspector: $settings.showInspector
-                        )
-                    case .followedPools:
-                        FollowedPoolsView(
-                            followedPoolsVM: followedPoolsVM,
-                            poolBrowserVM: poolBrowserVM,
-                            browserVM: viewModel,
-                            massDownloaderVM: massDownloaderVM,
-                            showInspector: $settings.showInspector
-                        )
-                    case .poolDownloader:
-                        PoolDownloaderView(
-                            poolDownloaderVM: poolDownloaderVM,
-                            browserVM: viewModel
-                        )
-                    default:
-                        centerFeedColumn
-                    }
-                }
-                .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { detailGeo in
+                let dividerWidth: CGFloat = 7
+                let maxAllowed = max(320.0, min(760.0, Double(detailGeo.size.width) - 380.0 - Double(dividerWidth)))
+                let clampedWidth = min(max(inspectorWidth, 320.0), maxAllowed)
 
-                if settings.showInspector {
-                    Group {
-                        if let selected = viewModel.selectedPost {
-                            let isGalleryActiveOnFeed = (
-                                viewModel.layoutMode == .gallery &&
-                                viewModel.sidebarSelection != .pools &&
-                                viewModel.sidebarSelection != .followedPools &&
-                                viewModel.sidebarSelection != .followedTags &&
-                                viewModel.sidebarSelection != .poolDownloader &&
-                                viewModel.sidebarSelection != .massDownloader
-                            )
-                            PostDetailInspectorView(
-                                post: selected,
-                                viewModel: viewModel,
-                                showMediaPreview: !isGalleryActiveOnFeed
-                            )
-                        } else {
-                            ZStack {
-                                LiquidGlassCanvasBackground()
-                                ContentUnavailableView(
-                                    "No Post Selected",
-                                    systemImage: "photo.on.rectangle.angled",
-                                    description: Text("Click any upload in the grid to inspect full media, tags, and favorite options.")
-                                )
-                                .padding(24)
-                                .liquidGlassPanel(cornerRadius: 20)
-                                .padding(24)
-                            }
+                HStack(spacing: 0) {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            activeTabContent
                         }
-                    }
-                    .frame(minWidth: 340, idealWidth: initialInspectorWidth, maxWidth: 640)
-                    .background(
-                        GeometryReader { geo in
+                        .clipped()
+
+                    if settings.showInspector {
+                        ZStack {
                             Color.clear
-                                .onChange(of: geo.size.width) { _, newWidth in
-                                    if newWidth >= 340 && newWidth <= 640 {
-                                        AppSettings.shared.savedInspectorWidth = newWidth
-                                    }
-                                }
+                            Rectangle()
+                                .fill(
+                                    (isHoveringInspectorDivider || dragStartInspectorWidth != nil)
+                                        ? Color.cyan.opacity(0.75)
+                                        : Color.white.opacity(0.16)
+                                )
+                                .frame(width: 1)
+                            HorizontalResizeCursorView()
                         }
-                    )
+                        .frame(width: dividerWidth)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            isHoveringInspectorDivider = hovering
+                        }
+                        .onTapGesture(count: 2) {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                inspectorWidth = 430.0
+                            }
+                            AppSettings.shared.savedInspectorWidth = 430.0
+                        }
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .onChanged { value in
+                                    let start = dragStartInspectorWidth ?? clampedWidth
+                                    if dragStartInspectorWidth == nil {
+                                        dragStartInspectorWidth = start
+                                    }
+                                    let proposed = start - value.translation.width
+                                    inspectorWidth = min(max(proposed, 320.0), maxAllowed)
+                                }
+                                .onEnded { _ in
+                                    dragStartInspectorWidth = nil
+                                    AppSettings.shared.savedInspectorWidth = inspectorWidth
+                                }
+                        )
+                        .help("Drag to resize Inspector (double-click to reset)")
+
+                        Color.clear
+                            .frame(width: clampedWidth)
+                            .frame(maxHeight: .infinity)
+                            .overlay {
+                                inspectorPaneContent
+                            }
+                            .clipped()
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: columnVisibility) { _, newVisibility in
             AppSettings.shared.isSidebarVisible = (newVisibility != .detailOnly)
@@ -301,6 +304,74 @@ struct MainBrowserView: View {
                 .liquidGlassCapsule(isActive: true, tint: .cyan)
                 .padding(.bottom, 58)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var activeTabContent: some View {
+        switch viewModel.sidebarSelection {
+        case .followedTags:
+            FollowedTagsView(
+                followedVM: followedTagsVM,
+                browserVM: viewModel,
+                massDownloaderVM: massDownloaderVM,
+                showInspector: $settings.showInspector
+            )
+        case .massDownloader:
+            MassDownloaderView(downloaderVM: massDownloaderVM, browserVM: viewModel)
+        case .pools:
+            PoolBrowserView(
+                poolVM: poolBrowserVM,
+                browserVM: viewModel,
+                massDownloaderVM: massDownloaderVM,
+                showInspector: $settings.showInspector
+            )
+        case .followedPools:
+            FollowedPoolsView(
+                followedPoolsVM: followedPoolsVM,
+                poolBrowserVM: poolBrowserVM,
+                browserVM: viewModel,
+                massDownloaderVM: massDownloaderVM,
+                showInspector: $settings.showInspector
+            )
+        case .poolDownloader:
+            PoolDownloaderView(
+                poolDownloaderVM: poolDownloaderVM,
+                browserVM: viewModel
+            )
+        default:
+            centerFeedColumn
+        }
+    }
+
+    @ViewBuilder
+    private var inspectorPaneContent: some View {
+        if let selected = viewModel.selectedPost {
+            let isGalleryActiveOnFeed = (
+                viewModel.layoutMode == .gallery &&
+                viewModel.sidebarSelection != .pools &&
+                viewModel.sidebarSelection != .followedPools &&
+                viewModel.sidebarSelection != .followedTags &&
+                viewModel.sidebarSelection != .poolDownloader &&
+                viewModel.sidebarSelection != .massDownloader
+            )
+            PostDetailInspectorView(
+                post: selected,
+                viewModel: viewModel,
+                showMediaPreview: !isGalleryActiveOnFeed
+            )
+        } else {
+            ZStack {
+                LiquidGlassCanvasBackground()
+                ContentUnavailableView(
+                    "No Post Selected",
+                    systemImage: "photo.on.rectangle.angled",
+                    description: Text("Click any upload in the grid to inspect full media, tags, and favorite options.")
+                )
+                .padding(24)
+                .liquidGlassPanel(cornerRadius: 20)
+                .padding(24)
             }
         }
     }

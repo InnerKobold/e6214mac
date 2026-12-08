@@ -1290,70 +1290,92 @@ struct PostMediaViewer: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.22)
-
-            if post.isVideo {
-                if let videoURL = (useOriginalResolution ? post.resolvedFileURL : (post.mp4VideoURL ?? post.resolvedFileURL)) {
-                    WebMediaContainerView(
-                        mediaURL: videoURL,
-                        isVideo: true,
-                        mutedByDefault: settings.muteVideosByDefault
-                    )
-                    .id(videoURL)
-                } else {
-                    ContentUnavailableView("Video Unavailable", systemImage: "video.slash")
-                }
-            } else if post.isAnimatedGif {
-                if let gifURL = post.resolvedFileURL {
-                    WebMediaContainerView(
-                        mediaURL: gifURL,
-                        isVideo: false,
-                        mutedByDefault: settings.muteVideosByDefault
-                    )
-                    .id(gifURL)
-                } else {
-                    ContentUnavailableView("GIF Unavailable", systemImage: "photo.badge.exclamationmark")
-                }
-            } else if post.isFlash {
-                VStack(spacing: 12) {
-                    Image(systemName: "bolt.slash.fill")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.secondary)
-                    Text("Adobe Flash (.swf) Post")
-                        .font(.headline)
-                    Text("Download the file or open in browser to view with Ruffle on e621.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let url = URL(string: "https://\(AppSettings.shared.host.rawValue)/posts/\(post.id)") {
-                        Link("Open Post #\(post.id) on Web", destination: url)
-                            .buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+            ZStack {
+                if post.isVideo {
+                    if let videoURL = (useOriginalResolution ? post.resolvedFileURL : (post.mp4VideoURL ?? post.resolvedFileURL)) {
+                        WebMediaContainerView(
+                            mediaURL: videoURL,
+                            isVideo: true,
+                            mutedByDefault: settings.muteVideosByDefault
+                        )
+                        .id(videoURL)
+                    } else {
+                        ContentUnavailableView("Video Unavailable", systemImage: "video.slash")
                     }
-                }
-                .padding()
-            } else {
-                GeometryReader { geo in
-                    ScrollView([.horizontal, .vertical], showsIndicators: zoomScale > 1.0) {
-                        RemoteImageView(url: activeImageURL, contentMode: .fit)
-                            .frame(
-                                width: max(geo.size.width * zoomScale, 100),
-                                height: max(geo.size.height * zoomScale, 100)
-                            )
-                            .overlay {
-                                ScreenTapCatcherRepresentable { sourceNSView in
-                                    FullscreenStaticImageWindowManager.shared.toggle(
-                                        url: activeImageURL,
-                                        highResURL: post.resolvedFileURL ?? activeImageURL,
-                                        sourceView: sourceNSView
-                                    )
+                } else if post.isAnimatedGif {
+                    if let gifURL = post.resolvedFileURL {
+                        WebMediaContainerView(
+                            mediaURL: gifURL,
+                            isVideo: false,
+                            mutedByDefault: settings.muteVideosByDefault
+                        )
+                        .id(gifURL)
+                    } else {
+                        ContentUnavailableView("GIF Unavailable", systemImage: "photo.badge.exclamationmark")
+                    }
+                } else if post.isFlash {
+                    VStack(spacing: 12) {
+                        Image(systemName: "bolt.slash.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+                        Text("Adobe Flash (.swf) Post")
+                            .font(.headline)
+                        Text("Download the file or open in browser to view with Ruffle on e621.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let url = URL(string: "https://\(AppSettings.shared.host.rawValue)/posts/\(post.id)") {
+                            Link("Open Post #\(post.id) on Web", destination: url)
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding()
+                } else {
+                    GeometryReader { geo in
+                        let availW = max(geo.size.width - 12, 80)
+                        let availH = max(geo.size.height - 12, 80)
+
+                        if zoomScale <= 1.001 {
+                            RemoteImageView(url: activeImageURL, contentMode: .fit)
+                                .frame(width: availW, height: availH)
+                                .overlay {
+                                    ScreenTapCatcherRepresentable { sourceNSView in
+                                        FullscreenStaticImageWindowManager.shared.toggle(
+                                            url: activeImageURL,
+                                            highResURL: post.resolvedFileURL ?? activeImageURL,
+                                            sourceView: sourceNSView
+                                        )
+                                    }
                                 }
+                                .frame(width: geo.size.width, height: geo.size.height)
+                        } else {
+                            ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                                RemoteImageView(url: activeImageURL, contentMode: .fit)
+                                    .frame(
+                                        width: max(availW * zoomScale, 100),
+                                        height: max(availH * zoomScale, 100)
+                                    )
+                                    .overlay {
+                                        ScreenTapCatcherRepresentable { sourceNSView in
+                                            FullscreenStaticImageWindowManager.shared.toggle(
+                                                url: activeImageURL,
+                                                highResURL: post.resolvedFileURL ?? activeImageURL,
+                                                sourceView: sourceNSView
+                                            )
+                                        }
+                                    }
                             }
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                        }
                     }
+                    .help("Click image to toggle fullscreen")
                 }
-                .help("Click image to toggle fullscreen")
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
 
-            // Floating overlay controls for static images
+            // Dedicated controls bar below static images so it never covers tall images
             if !post.isVideo && !post.isAnimatedGif && !post.isFlash {
                 HStack(spacing: 10) {
                     Button {
@@ -1400,9 +1422,10 @@ struct PostMediaViewer: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .liquidGlassCapsule(isActive: false)
-                .padding(.bottom, 14)
+                .padding(.vertical, 8)
             }
         }
+        .background(Color.black.opacity(0.22))
         .onChange(of: post.id) { _, _ in
             zoomScale = 1.0
         }

@@ -34,128 +34,21 @@ struct FollowedPoolsView: View {
 
     private var followedPoolsHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Row 1: Search Pool by Name + Refresh / Mark Seen Actions
-            HStack(spacing: 8) {
-                HStack(spacing: 7) {
-                    Image(systemName: "book.pages.fill")
-                        .foregroundStyle(.purple)
-
-                    TextField(
-                        "Search pool name to follow (e.g., comic, adventure, chapter)…",
-                        text: $followedPoolsVM.poolSearchText
-                    )
-                    .textFieldStyle(.plain)
-                    .focused($isPoolSearchFocused)
-                    .onSubmit {
-                        Task { await followedPoolsVM.performPoolNameSearch() }
-                    }
-                    .onChange(of: followedPoolsVM.poolSearchText) { _, newValue in
-                        followedPoolsVM.updateLivePoolSearch(for: newValue)
-                    }
-
-                    if followedPoolsVM.isSearchingPools {
-                        ProgressView()
-                            .controlSize(.mini)
-                    } else if !followedPoolsVM.poolSearchText.isEmpty {
-                        Button {
-                            followedPoolsVM.poolSearchText = ""
-                            followedPoolsVM.poolSearchResults = []
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .liquidGlassCapsule(isActive: isPoolSearchFocused, tint: .purple)
-
-                Button {
-                    Task { await followedPoolsVM.performPoolNameSearch() }
-                } label: {
-                    Label("Find Pools", systemImage: "magnifyingglass")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .purple, isProminent: true))
-                .disabled(followedPoolsVM.poolSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button {
-                    Task { await followedPoolsVM.checkAllFollowedPools() }
-                } label: {
-                    if followedPoolsVM.isChecking {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Check Now", systemImage: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                    }
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
-                .disabled(followedPoolsVM.isChecking || settings.followedPools.isEmpty)
-                .help("Check all followed pools for newly added pages")
-
-                if followedPoolsVM.totalNewPagesCount > 0 {
-                    Button {
-                        followedPoolsVM.markPoolAsSeen(poolId: followedPoolsVM.selectedPoolId)
-                    } label: {
-                        Label(
-                            followedPoolsVM.selectedPoolId == nil ? "Clear All New" : "Clear New Posts",
-                            systemImage: "checkmark.circle.fill"
-                        )
-                        .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(LiquidGlassButtonStyle(tint: .green))
-                    .help("Clear new pool pages from the New Posts page")
+            // Row 1: Search Pool by Name + Refresh / Mark Seen Actions (responsive 1-row / 2-row)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    poolFollowInputGroup
+                        .frame(minWidth: 220)
+                    poolHeaderActionButtons
                 }
 
-                Button {
-                    settings.selectedSettingsTab = 2
-                    browserVM.showSettingsSheet = true
-                } label: {
-                    Label("Pool Folders…", systemImage: "folder.fill.badge.gearshape")
-                        .font(.caption.weight(.semibold))
+                VStack(alignment: .leading, spacing: 8) {
+                    poolFollowInputGroup
+                    HStack(spacing: 8) {
+                        poolHeaderActionButtons
+                        Spacer(minLength: 0)
+                    }
                 }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .purple))
-                .help("Configure designated folders and 000 filename options for followed pools")
-
-                Menu {
-                    Button {
-                        if case .success(let url) = settings.exportTagsAndPoolsInteractive() {
-                            browserVM.showToast("Exported tags & pools to \(url.lastPathComponent)")
-                        }
-                    } label: {
-                        Label("Export Saved Tags & Pools (.json)…", systemImage: "square.and.arrow.up")
-                    }
-
-                    Divider()
-
-                    Button {
-                        if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .merge) {
-                            browserVM.showToast(summary.statusDescription)
-                        }
-                    } label: {
-                        Label("Import & Merge from File (.json)…", systemImage: "square.and.arrow.down")
-                    }
-
-                    Button {
-                        if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .replace) {
-                            browserVM.showToast(summary.statusDescription)
-                        }
-                    } label: {
-                        Label("Import & Replace from File (.json)…", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                } label: {
-                    Label("Export / Import", systemImage: "externaldrive.badge.checkmark")
-                        .font(.caption.weight(.semibold))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .liquidGlassCapsule(isActive: false, tint: .purple)
-                .help("Export or import saved tags and pools (.json)")
             }
 
             // Row 2: Followed Pool Pills Strip
@@ -364,6 +257,144 @@ struct FollowedPoolsView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .liquidGlassPanel(cornerRadius: 16, tint: .purple, tintOpacity: 0.04)
+    }
+
+    private var poolFollowInputGroup: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "book.pages.fill")
+                    .foregroundStyle(.purple)
+
+                TextField(
+                    "Search pool name to follow (e.g., comic, adventure, chapter)…",
+                    text: $followedPoolsVM.poolSearchText
+                )
+                .textFieldStyle(.plain)
+                .focused($isPoolSearchFocused)
+                .onSubmit {
+                    Task { await followedPoolsVM.performPoolNameSearch() }
+                }
+                .onChange(of: followedPoolsVM.poolSearchText) { _, newValue in
+                    followedPoolsVM.updateLivePoolSearch(for: newValue)
+                }
+
+                if followedPoolsVM.isSearchingPools {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else if !followedPoolsVM.poolSearchText.isEmpty {
+                    Button {
+                        followedPoolsVM.poolSearchText = ""
+                        followedPoolsVM.poolSearchResults = []
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .liquidGlassCapsule(isActive: isPoolSearchFocused, tint: .purple)
+
+            Button {
+                Task { await followedPoolsVM.performPoolNameSearch() }
+            } label: {
+                Label("Find Pools", systemImage: "magnifyingglass")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .purple, isProminent: true))
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(followedPoolsVM.poolSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var poolHeaderActionButtons: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await followedPoolsVM.checkAllFollowedPools() }
+            } label: {
+                if followedPoolsVM.isChecking {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label("Check Now", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(followedPoolsVM.isChecking || settings.followedPools.isEmpty)
+            .help("Check all followed pools for newly added pages")
+
+            if followedPoolsVM.totalNewPagesCount > 0 {
+                Button {
+                    followedPoolsVM.markPoolAsSeen(poolId: followedPoolsVM.selectedPoolId)
+                } label: {
+                    Label(
+                        followedPoolsVM.selectedPoolId == nil ? "Clear All New" : "Clear New Posts",
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .green))
+                .fixedSize(horizontal: true, vertical: false)
+                .help("Clear new pool pages from the New Posts page")
+            }
+
+            Button {
+                settings.selectedSettingsTab = 2
+                browserVM.showSettingsSheet = true
+            } label: {
+                Label("Pool Folders…", systemImage: "folder.fill.badge.gearshape")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .purple))
+            .fixedSize(horizontal: true, vertical: false)
+            .help("Configure designated folders and 000 filename options for followed pools")
+
+            Menu {
+                Button {
+                    if case .success(let url) = settings.exportTagsAndPoolsInteractive() {
+                        browserVM.showToast("Exported tags & pools to \(url.lastPathComponent)")
+                    }
+                } label: {
+                    Label("Export Saved Tags & Pools (.json)…", systemImage: "square.and.arrow.up")
+                }
+
+                Divider()
+
+                Button {
+                    if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .merge) {
+                        browserVM.showToast(summary.statusDescription)
+                    }
+                } label: {
+                    Label("Import & Merge from File (.json)…", systemImage: "square.and.arrow.down")
+                }
+
+                Button {
+                    if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .replace) {
+                        browserVM.showToast(summary.statusDescription)
+                    }
+                } label: {
+                    Label("Import & Replace from File (.json)…", systemImage: "arrow.triangle.2.circlepath")
+                }
+            } label: {
+                Label("Export / Import", systemImage: "externaldrive.badge.checkmark")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .liquidGlassCapsule(isActive: false, tint: .purple)
+            .help("Export or import saved tags and pools (.json)")
+        }
     }
 
     // MARK: - Main Pool Updates Feed

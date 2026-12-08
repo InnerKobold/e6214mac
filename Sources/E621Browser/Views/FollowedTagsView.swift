@@ -33,156 +33,21 @@ struct FollowedTagsView: View {
 
     private var followedHeaderPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Row 1: Follow Input + Refresh / Mark Seen Actions
-            HStack(spacing: 8) {
-                HStack(spacing: 7) {
-                    Image(systemName: "bell.badge.fill")
-                        .foregroundStyle(.pink)
-
-                    TextField(
-                        "Follow an artist or tag set (e.g., artist_name or canine rating:s)…",
-                        text: $followedVM.newTagInput
-                    )
-                    .textFieldStyle(.plain)
-                    .focused($isFollowInputFocused)
-                    .onSubmit {
-                        followedVM.followInputTag()
-                    }
-                    .onChange(of: followedVM.newTagInput) { _, newValue in
-                        followedVM.updateAutocomplete(for: newValue)
-                    }
-
-                    if !followedVM.newTagInput.isEmpty {
-                        Button {
-                            followedVM.newTagInput = ""
-                            followedVM.autocompleteSuggestions = []
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .liquidGlassCapsule(isActive: isFollowInputFocused, tint: .pink)
-
-                Button {
-                    followedVM.followInputTag()
-                } label: {
-                    Label("Follow Tag", systemImage: "plus.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .pink, isProminent: true))
-                .disabled(followedVM.newTagInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                Button {
-                    Task { await followedVM.checkAllFollowedTags() }
-                } label: {
-                    if followedVM.isChecking {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Check Now", systemImage: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                    }
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
-                .disabled(followedVM.isChecking || settings.followedTags.isEmpty)
-                .help("Check all followed tags for new uploads")
-
-                if followedVM.totalNewPostsCount > 0 {
-                    Button {
-                        followedVM.markAsSeen(subscriptionId: followedVM.selectedSubscriptionId)
-                    } label: {
-                        Label(
-                            followedVM.selectedSubscriptionId == nil ? "Clear All New" : "Clear New Posts",
-                            systemImage: "checkmark.circle.fill"
-                        )
-                        .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(LiquidGlassButtonStyle(tint: .green))
-                    .help("Clear new posts from the New Posts page")
+            // Row 1: Follow Input + Refresh / Mark Seen Actions (responsive 1-row / 2-row)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    tagFollowInputGroup
+                        .frame(minWidth: 220)
+                    tagHeaderActionButtons
                 }
 
-                if !followedVM.displayedPosts.isEmpty {
-                    let allAssigned = followedVM.allActiveSectionsHaveAssignedFolders
-                    Button {
-                        followedVM.quickSaveAllDisplayed(browserVM: browserVM)
-                    } label: {
-                        if followedVM.isSavingAllDisplayed {
-                            HStack(spacing: 5) {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                Text("Saving \(followedVM.savingAllProgressText ?? "")")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                            }
-                        } else {
-                            Label(
-                                allAssigned
-                                    ? "Quick Save All (\(followedVM.displayedPosts.count))"
-                                    : "Quick Save All (\(followedVM.displayedPosts.count))…",
-                                systemImage: allAssigned ? "arrow.down.doc.fill" : "folder.badge.plus"
-                            )
-                            .font(.caption.weight(.semibold))
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    tagFollowInputGroup
+                    HStack(spacing: 8) {
+                        tagHeaderActionButtons
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(LiquidGlassButtonStyle(tint: .blue, isProminent: allAssigned))
-                    .disabled(followedVM.isSavingAllDisplayed)
-                    .help(
-                        allAssigned
-                            ? "Quick save all displayed posts directly into each tag's designated folder"
-                            : "Choose a folder to quick save all displayed posts at once"
-                    )
                 }
-
-                Button {
-                    settings.selectedSettingsTab = 3
-                    browserVM.showSettingsSheet = true
-                } label: {
-                    Label("Tag Folders…", systemImage: "folder.fill.badge.plus")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
-                .help("Configure designated folders for followed tags")
-
-                Menu {
-                    Button {
-                        if case .success(let url) = settings.exportTagsAndPoolsInteractive() {
-                            browserVM.showToast("Exported tags & pools to \(url.lastPathComponent)")
-                        }
-                    } label: {
-                        Label("Export Saved Tags & Pools (.json)…", systemImage: "square.and.arrow.up")
-                    }
-
-                    Divider()
-
-                    Button {
-                        if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .merge) {
-                            browserVM.showToast(summary.statusDescription)
-                        }
-                    } label: {
-                        Label("Import & Merge from File (.json)…", systemImage: "square.and.arrow.down")
-                    }
-
-                    Button {
-                        if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .replace) {
-                            browserVM.showToast(summary.statusDescription)
-                        }
-                    } label: {
-                        Label("Import & Replace from File (.json)…", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                } label: {
-                    Label("Export / Import", systemImage: "externaldrive.badge.checkmark")
-                        .font(.caption.weight(.semibold))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .liquidGlassCapsule(isActive: false, tint: .cyan)
-                .help("Export or import saved tags and pools (.json)")
             }
 
             // Row 2: Followed Tag Pills Strip
@@ -401,6 +266,175 @@ struct FollowedTagsView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .liquidGlassPanel(cornerRadius: 16, tint: .pink, tintOpacity: 0.04)
+    }
+
+    private var tagFollowInputGroup: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "bell.badge.fill")
+                    .foregroundStyle(.pink)
+
+                TextField(
+                    "Follow an artist or tag set (e.g., artist_name or canine rating:s)…",
+                    text: $followedVM.newTagInput
+                )
+                .textFieldStyle(.plain)
+                .focused($isFollowInputFocused)
+                .onSubmit {
+                    followedVM.followInputTag()
+                }
+                .onChange(of: followedVM.newTagInput) { _, newValue in
+                    followedVM.updateAutocomplete(for: newValue)
+                }
+
+                if !followedVM.newTagInput.isEmpty {
+                    Button {
+                        followedVM.newTagInput = ""
+                        followedVM.autocompleteSuggestions = []
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .liquidGlassCapsule(isActive: isFollowInputFocused, tint: .pink)
+
+            Button {
+                followedVM.followInputTag()
+            } label: {
+                Label("Follow Tag", systemImage: "plus.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .pink, isProminent: true))
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(followedVM.newTagInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var tagHeaderActionButtons: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await followedVM.checkAllFollowedTags() }
+            } label: {
+                if followedVM.isChecking {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label("Check Now", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .cyan))
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(followedVM.isChecking || settings.followedTags.isEmpty)
+            .help("Check all followed tags for new uploads")
+
+            if followedVM.totalNewPostsCount > 0 {
+                Button {
+                    followedVM.markAsSeen(subscriptionId: followedVM.selectedSubscriptionId)
+                } label: {
+                    Label(
+                        followedVM.selectedSubscriptionId == nil ? "Clear All New" : "Clear New Posts",
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .green))
+                .fixedSize(horizontal: true, vertical: false)
+                .help("Clear new posts from the New Posts page")
+            }
+
+            if !followedVM.displayedPosts.isEmpty {
+                let allAssigned = followedVM.allActiveSectionsHaveAssignedFolders
+                Button {
+                    followedVM.quickSaveAllDisplayed(browserVM: browserVM)
+                } label: {
+                    if followedVM.isSavingAllDisplayed {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("Saving \(followedVM.savingAllProgressText ?? "")")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Label(
+                            allAssigned
+                                ? "Quick Save All (\(followedVM.displayedPosts.count))"
+                                : "Quick Save All (\(followedVM.displayedPosts.count))…",
+                            systemImage: allAssigned ? "arrow.down.doc.fill" : "folder.badge.plus"
+                        )
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    }
+                }
+                .buttonStyle(LiquidGlassButtonStyle(tint: .blue, isProminent: allAssigned))
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(followedVM.isSavingAllDisplayed)
+                .help(
+                    allAssigned
+                        ? "Quick save all displayed posts directly into each tag's designated folder"
+                        : "Choose a folder to quick save all displayed posts at once"
+                )
+            }
+
+            Button {
+                settings.selectedSettingsTab = 3
+                browserVM.showSettingsSheet = true
+            } label: {
+                Label("Tag Folders…", systemImage: "folder.fill.badge.plus")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .buttonStyle(LiquidGlassButtonStyle(tint: .pink))
+            .fixedSize(horizontal: true, vertical: false)
+            .help("Configure designated folders for followed tags")
+
+            Menu {
+                Button {
+                    if case .success(let url) = settings.exportTagsAndPoolsInteractive() {
+                        browserVM.showToast("Exported tags & pools to \(url.lastPathComponent)")
+                    }
+                } label: {
+                    Label("Export Saved Tags & Pools (.json)…", systemImage: "square.and.arrow.up")
+                }
+
+                Divider()
+
+                Button {
+                    if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .merge) {
+                        browserVM.showToast(summary.statusDescription)
+                    }
+                } label: {
+                    Label("Import & Merge from File (.json)…", systemImage: "square.and.arrow.down")
+                }
+
+                Button {
+                    if case .success(let summary) = settings.importTagsAndPoolsInteractive(mode: .replace) {
+                        browserVM.showToast(summary.statusDescription)
+                    }
+                } label: {
+                    Label("Import & Replace from File (.json)…", systemImage: "arrow.triangle.2.circlepath")
+                }
+            } label: {
+                Label("Export / Import", systemImage: "externaldrive.badge.checkmark")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .liquidGlassCapsule(isActive: false, tint: .cyan)
+            .help("Export or import saved tags and pools (.json)")
+        }
     }
 
     // MARK: - Main Feed Content

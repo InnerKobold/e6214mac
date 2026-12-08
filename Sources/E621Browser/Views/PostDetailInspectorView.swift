@@ -47,27 +47,123 @@ struct FlowLayout: Layout {
     }
 }
 
+private final class InspectorToolbarOverlapNSView: NSView {
+    var onOverlapChange: ((CGFloat) -> Void)?
+    private var lastReportedOverlap: CGFloat = -1
+    private var frameObserver: NSObjectProtocol?
+    private var windowResizeObserver: NSObjectProtocol?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        postsFrameChangedNotifications = true
+        frameObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: self,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reportOverlapIfNeeded()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let frameObserver {
+            NotificationCenter.default.removeObserver(frameObserver)
+        }
+        if let windowResizeObserver {
+            NotificationCenter.default.removeObserver(windowResizeObserver)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let windowResizeObserver {
+            NotificationCenter.default.removeObserver(windowResizeObserver)
+            self.windowResizeObserver = nil
+        }
+        if let window = self.window {
+            windowResizeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                self?.reportOverlapIfNeeded()
+            }
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.reportOverlapIfNeeded()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        reportOverlapIfNeeded()
+    }
+
+    private func reportOverlapIfNeeded() {
+        guard let window = self.window, bounds.height > 0 else { return }
+        let rectInWindow = convert(bounds, to: nil)
+        let overlap = max(0, ceil(rectInWindow.maxY - window.contentLayoutRect.maxY))
+        if abs(overlap - lastReportedOverlap) > 0.5 {
+            lastReportedOverlap = overlap
+            onOverlapChange?(overlap)
+        }
+    }
+}
+
+private struct InspectorToolbarOverlapReader: NSViewRepresentable {
+    let onOverlapChange: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> InspectorToolbarOverlapNSView {
+        let view = InspectorToolbarOverlapNSView()
+        view.onOverlapChange = onOverlapChange
+        return view
+    }
+
+    func updateNSView(_ nsView: InspectorToolbarOverlapNSView, context: Context) {
+        nsView.onOverlapChange = onOverlapChange
+    }
+}
+
 struct PostDetailInspectorView: View {
     let post: E621Post
     @ObservedObject var viewModel: BrowserViewModel
     var showMediaPreview: Bool = true
     @ViewState private var useOriginalResolution: Bool = !AppSettings.shared.useSampleForViewing
+    @ViewState private var topToolbarOverlap: CGFloat = 0
 
     var body: some View {
-        Group {
-            if showMediaPreview {
-                VSplitView {
-                    // Top Pane: Interactive Media Viewer
-                    PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
-                        .frame(minHeight: 280, idealHeight: 440)
+        ZStack {
+            LiquidGlassCanvasBackground()
 
+            Group {
+                if showMediaPreview {
+                    VSplitView {
+                        // Top Pane: Interactive Media Viewer
+                        PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
+                            .frame(minHeight: 280, idealHeight: 440)
+
+                        inspectorMetadataPane
+                            .frame(minHeight: 220)
+                    }
+                } else {
                     inspectorMetadataPane
-                        .frame(minHeight: 220)
                 }
-            } else {
-                inspectorMetadataPane
             }
+            .padding(.top, topToolbarOverlap)
         }
+        .background(
+            InspectorToolbarOverlapReader { overlap in
+                let targetPadding = overlap > 0 ? overlap + 4 : 0
+                if abs(topToolbarOverlap - targetPadding) > 0.5 {
+                    topToolbarOverlap = targetPadding
+                }
+            }
+        )
         .task(id: post.id) {
             useOriginalResolution = !AppSettings.shared.useSampleForViewing
             for poolId in post.pools {

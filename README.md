@@ -6,10 +6,14 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.10.1**
-- **GitHub Release Page**: [Release v1.10.1](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.1)
+### Latest Release: **v1.10.2**
+- **GitHub Release Page**: [Release v1.10.2](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.2)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.10.2
+- **Consistent Panel Widths Across All Tabs**: Replaced `HSplitView` with a `GeometryReader`-stabilized split layout and draggable inspector divider (`320–760pt`, double-click to reset) plus responsive `ViewThatFits` headers in **Followed Tags** and **Followed Pools**, so sidebar and thumbnail/inspector widths never shift when switching tabs.
+- **Unobscured Tall Images in Post Inspector**: Offset `PostDetailInspectorView` below the macOS window toolbar using `NSWindow.contentLayoutRect`, removed `ScrollView` bleed at 100% zoom, and moved the zoom/resolution controls below the media viewport so tall images are never covered at the top or bottom.
 
 #### What's New in v1.10.1
 - **Persistent Browsing View Settings**: Thumbnail grid size, left sidebar visibility & width, right Post Inspector visibility & width, Grid/Gallery layout mode, browse rating filter, and main window size/position now persist across app quits and relaunches.
