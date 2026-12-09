@@ -10,6 +10,7 @@ final class PoolBrowserViewModel: ObservableObject {
     @Published var currentPage: Int = 1
 
     @Published var pools: [E621Pool] = []
+    @Published var poolsScrollResetToken: Int = 0
     @Published var coverPostsByPoolId: [Int: E621Post] = [:]
     @Published var isLoadingPools: Bool = false
     @Published var errorMessage: String?
@@ -17,6 +18,7 @@ final class PoolBrowserViewModel: ObservableObject {
     // Active Pool Reader State
     @Published var activePool: E621Pool?
     @Published var activePoolPosts: [E621Post] = []
+    @Published var activePoolScrollResetToken: Int = 0
     @Published var activePoolPage: Int = 1
     @Published var isLoadingPoolPosts: Bool = false
 
@@ -75,6 +77,7 @@ final class PoolBrowserViewModel: ObservableObject {
                 )
                 guard !Task.isCancelled else { return }
                 self.pools = fetchedPools
+                self.poolsScrollResetToken &+= 1
                 self.isLoadingPools = false
 
                 // Batch-fetch cover thumbnails for pools on this page in a single request
@@ -201,6 +204,7 @@ final class PoolBrowserViewModel: ObservableObject {
                 }
 
                 self.activePoolPosts = sortedPosts
+                self.activePoolScrollResetToken &+= 1
                 self.isLoadingPoolPosts = false
             } catch {
                 guard !Task.isCancelled else { return }

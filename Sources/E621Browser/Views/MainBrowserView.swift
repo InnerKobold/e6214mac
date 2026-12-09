@@ -1019,12 +1019,8 @@ struct MainBrowserView: View {
             } else if viewModel.layoutMode == .gallery {
                 PostGalleryView(viewModel: viewModel, showInspector: $settings.showInspector)
             } else {
-                ScrollViewReader { scrollProxy in
-                    ScrollView {
-                        Color.clear
-                            .frame(height: 0)
-                            .id("postsGridTop")
-
+                ScrollView {
+                    VStack(spacing: 0) {
                         if let error = viewModel.errorMessage {
                             HStack {
                                 Image(systemName: "exclamationmark.triangle.fill")
@@ -1072,13 +1068,8 @@ struct MainBrowserView: View {
                         }
                         .padding(26)
                     }
-                    .onChange(of: viewModel.currentPage) { _, _ in
-                        scrollProxy.scrollTo("postsGridTop", anchor: .top)
-                    }
-                    .onChange(of: viewModel.posts.first?.id) { _, _ in
-                        scrollProxy.scrollTo("postsGridTop", anchor: .top)
-                    }
                 }
+                .id(viewModel.scrollResetToken)
             }
         }
     }

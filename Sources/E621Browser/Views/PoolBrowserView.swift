@@ -271,12 +271,8 @@ struct PoolBrowserView: View {
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { scrollProxy in
-                    ScrollView {
-                        Color.clear
-                            .frame(height: 0)
-                            .id("poolDirectoryTop")
-
+                ScrollView {
+                    VStack(spacing: 0) {
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 55), spacing: 16)],
                             spacing: 16
@@ -303,13 +299,8 @@ struct PoolBrowserView: View {
                         }
                         .padding(24)
                     }
-                    .onChange(of: poolVM.currentPage) { _, _ in
-                        scrollProxy.scrollTo("poolDirectoryTop", anchor: .top)
-                    }
-                    .onChange(of: poolVM.pools.first?.id) { _, _ in
-                        scrollProxy.scrollTo("poolDirectoryTop", anchor: .top)
-                    }
                 }
+                .id(poolVM.poolsScrollResetToken)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -502,12 +493,8 @@ struct PoolBrowserView: View {
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { scrollProxy in
-                    ScrollView {
-                        Color.clear
-                            .frame(height: 0)
-                            .id("activePoolReaderTop")
-
+                ScrollView {
+                    VStack(spacing: 0) {
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 50), spacing: 16)],
                             spacing: 16
@@ -545,13 +532,8 @@ struct PoolBrowserView: View {
                         }
                         .padding(24)
                     }
-                    .onChange(of: poolVM.activePoolPage) { _, _ in
-                        scrollProxy.scrollTo("activePoolReaderTop", anchor: .top)
-                    }
-                    .onChange(of: poolVM.activePoolPosts.first?.id) { _, _ in
-                        scrollProxy.scrollTo("activePoolReaderTop", anchor: .top)
-                    }
                 }
+                .id(poolVM.activePoolScrollResetToken)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

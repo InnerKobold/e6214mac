@@ -47,85 +47,19 @@ struct FlowLayout: Layout {
     }
 }
 
-private final class InspectorToolbarOverlapNSView: NSView {
-    var onOverlapChange: ((CGFloat) -> Void)?
-    private var lastReportedOverlap: CGFloat = -1
-    private var frameObserver: NSObjectProtocol?
-    private var windowResizeObserver: NSObjectProtocol?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        postsFrameChangedNotifications = true
-        frameObserver = NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification,
-            object: self,
-            queue: .main
-        ) { [weak self] _ in
-            self?.reportOverlapIfNeeded()
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    deinit {
-        if let frameObserver {
-            NotificationCenter.default.removeObserver(frameObserver)
-        }
-        if let windowResizeObserver {
-            NotificationCenter.default.removeObserver(windowResizeObserver)
-        }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let windowResizeObserver {
-            NotificationCenter.default.removeObserver(windowResizeObserver)
-            self.windowResizeObserver = nil
-        }
-        if let window = self.window {
-            windowResizeObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didResizeNotification,
-                object: window,
-                queue: .main
-            ) { [weak self] _ in
-                self?.reportOverlapIfNeeded()
-            }
-        }
-        DispatchQueue.main.async { [weak self] in
-            self?.reportOverlapIfNeeded()
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        reportOverlapIfNeeded()
-    }
-
-    private func reportOverlapIfNeeded() {
-        guard let window = self.window, bounds.height > 0 else { return }
-        let rectInWindow = convert(bounds, to: nil)
-        let overlap = max(0, ceil(rectInWindow.maxY - window.contentLayoutRect.maxY))
-        if abs(overlap - lastReportedOverlap) > 0.5 {
-            lastReportedOverlap = overlap
-            onOverlapChange?(overlap)
-        }
+private final class VerticalResizeCursorNSView: NSView {
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .resizeUpDown)
     }
 }
 
-private struct InspectorToolbarOverlapReader: NSViewRepresentable {
-    let onOverlapChange: (CGFloat) -> Void
-
-    func makeNSView(context: Context) -> InspectorToolbarOverlapNSView {
-        let view = InspectorToolbarOverlapNSView()
-        view.onOverlapChange = onOverlapChange
-        return view
+private struct VerticalResizeCursorView: NSViewRepresentable {
+    func makeNSView(context: Context) -> VerticalResizeCursorNSView {
+        VerticalResizeCursorNSView()
     }
 
-    func updateNSView(_ nsView: InspectorToolbarOverlapNSView, context: Context) {
-        nsView.onOverlapChange = onOverlapChange
+    func updateNSView(_ nsView: VerticalResizeCursorNSView, context: Context) {
+        nsView.window?.invalidateCursorRects(for: nsView)
     }
 }
 
@@ -134,36 +68,85 @@ struct PostDetailInspectorView: View {
     @ObservedObject var viewModel: BrowserViewModel
     var showMediaPreview: Bool = true
     @ViewState private var useOriginalResolution: Bool = !AppSettings.shared.useSampleForViewing
-    @ViewState private var topToolbarOverlap: CGFloat = 0
+    @ViewState private var mediaPaneHeight: Double = AppSettings.shared.savedInspectorMediaHeight
+    @ViewState private var dragStartMediaHeight: Double? = nil
+    @ViewState private var isHoveringVerticalDivider: Bool = false
 
     var body: some View {
         ZStack {
             LiquidGlassCanvasBackground()
 
-            Group {
-                if showMediaPreview {
-                    VSplitView {
-                        // Top Pane: Interactive Media Viewer
-                        PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
-                            .frame(minHeight: 280, idealHeight: 440)
+            if showMediaPreview {
+                GeometryReader { splitGeo in
+                    let dividerHeight: CGFloat = 7
+                    let totalHeight = max(Double(splitGeo.size.height), 1)
+                    let minMediaHeight = min(220.0, totalHeight * 0.45)
+                    let minMetadataHeight = min(180.0, totalHeight * 0.35)
+                    let maxMediaHeight = max(minMediaHeight, totalHeight - Double(dividerHeight) - minMetadataHeight)
+                    let clampedMediaHeight = min(max(mediaPaneHeight, minMediaHeight), maxMediaHeight)
 
-                        inspectorMetadataPane
-                            .frame(minHeight: 220)
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(maxWidth: .infinity)
+                            .frame(height: clampedMediaHeight)
+                            .overlay {
+                                PostMediaViewer(post: post, useOriginalResolution: $useOriginalResolution)
+                            }
+                            .clipped()
+
+                        ZStack {
+                            Color.clear
+                            Rectangle()
+                                .fill(
+                                    (isHoveringVerticalDivider || dragStartMediaHeight != nil)
+                                        ? Color.cyan.opacity(0.75)
+                                        : Color.white.opacity(0.16)
+                                )
+                                .frame(height: 1)
+                            VerticalResizeCursorView()
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: dividerHeight)
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            isHoveringVerticalDivider = hovering
+                        }
+                        .onTapGesture(count: 2) {
+                            let defaultHeight = min(max(440.0, minMediaHeight), maxMediaHeight)
+                            withAnimation(.snappy(duration: 0.18)) {
+                                mediaPaneHeight = defaultHeight
+                            }
+                            AppSettings.shared.savedInspectorMediaHeight = defaultHeight
+                        }
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .onChanged { value in
+                                    let start = dragStartMediaHeight ?? clampedMediaHeight
+                                    if dragStartMediaHeight == nil {
+                                        dragStartMediaHeight = start
+                                    }
+                                    let proposed = start + value.translation.height
+                                    mediaPaneHeight = min(max(proposed, minMediaHeight), maxMediaHeight)
+                                }
+                                .onEnded { _ in
+                                    dragStartMediaHeight = nil
+                                    AppSettings.shared.savedInspectorMediaHeight = mediaPaneHeight
+                                }
+                        )
+                        .help("Drag to resize media preview (double-click to reset)")
+
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .overlay {
+                                inspectorMetadataPane
+                            }
+                            .clipped()
                     }
-                } else {
-                    inspectorMetadataPane
                 }
+            } else {
+                inspectorMetadataPane
             }
-            .padding(.top, topToolbarOverlap)
         }
-        .background(
-            InspectorToolbarOverlapReader { overlap in
-                let targetPadding = overlap > 0 ? overlap + 4 : 0
-                if abs(topToolbarOverlap - targetPadding) > 0.5 {
-                    topToolbarOverlap = targetPadding
-                }
-            }
-        )
         .task(id: post.id) {
             useOriginalResolution = !AppSettings.shared.useSampleForViewing
             for poolId in post.pools {

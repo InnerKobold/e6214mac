@@ -48,6 +48,7 @@ final class BrowserViewModel: ObservableObject {
 
     @Published var rawPosts: [E621Post] = []
     @Published var posts: [E621Post] = []
+    @Published var scrollResetToken: Int = 0
     @Published var hiddenByBlacklistCount: Int = 0
     @Published var selectedPost: E621Post?
     @Published var isLoading: Bool = false
@@ -276,6 +277,7 @@ final class BrowserViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.rawPosts = fetched
                 self.applyBlacklistFilter()
+                self.scrollResetToken &+= 1
                 if let currentSelected = self.selectedPost,
                    let updated = self.posts.first(where: { $0.id == currentSelected.id }) {
                     self.selectedPost = updated

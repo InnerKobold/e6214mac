@@ -265,6 +265,18 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    var savedInspectorMediaHeight: Double {
+        get {
+            let stored = defaults.object(forKey: "e621_inspector_media_height") != nil
+                ? defaults.double(forKey: "e621_inspector_media_height")
+                : 440.0
+            return min(max(stored, 200.0), 900.0)
+        }
+        set {
+            defaults.set(min(max(newValue, 200.0), 900.0), forKey: "e621_inspector_media_height")
+        }
+    }
+
     var hasCredentials: Bool {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -274,7 +286,7 @@ final class AppSettings: ObservableObject {
         let userPart = username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "anonymous_mac_user"
             : username.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "E621MacBrowser/1.10.2 (by \(userPart) on e621)"
+        return "E621MacBrowser/1.10.3 (by \(userPart) on e621)"
     }
 
     var downloadDirectoryURL: URL {

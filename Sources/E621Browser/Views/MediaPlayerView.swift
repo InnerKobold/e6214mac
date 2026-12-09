@@ -1290,7 +1290,7 @@ struct PostMediaViewer: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
             ZStack {
                 if post.isVideo {
                     if let videoURL = (useOriginalResolution ? post.resolvedFileURL : (post.mp4VideoURL ?? post.resolvedFileURL)) {
@@ -1373,9 +1373,8 @@ struct PostMediaViewer: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
 
-            // Dedicated controls bar below static images so it never covers tall images
+            // Floating zoom and resolution controls over bottom edge of image
             if !post.isVideo && !post.isAnimatedGif && !post.isFlash {
                 HStack(spacing: 10) {
                     Button {
@@ -1422,10 +1421,12 @@ struct PostMediaViewer: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .liquidGlassCapsule(isActive: false)
-                .padding(.vertical, 8)
+                .padding(.bottom, 12)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.opacity(0.22))
+        .clipped()
         .onChange(of: post.id) { _, _ in
             zoomScale = 1.0
         }
