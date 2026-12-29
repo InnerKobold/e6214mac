@@ -568,15 +568,19 @@ struct FollowedTagsView: View {
                             browserVM.toggleFavorite(for: post)
                         },
                         onQuickDownload: {
+                            browserVM.downloadPost(post, promptForLocation: false)
+                        },
+                        onSaveAs: {
+                            browserVM.downloadPost(post, promptForLocation: true)
+                        },
+                        assignedFolderSaveTitle: subscription.assignedFolderURL.map { "Quick Save to \($0.lastPathComponent)" },
+                        onQuickSaveToAssignedFolder: subscription.assignedFolderURL != nil ? {
                             followedVM.quickSaveSingleTagPost(
                                 post,
                                 in: subscription,
                                 browserVM: browserVM
                             )
-                        },
-                        onSaveAs: {
-                            browserVM.downloadPost(post, promptForLocation: true)
-                        }
+                        } : nil
                     )
                     .overlay(alignment: .topLeading) {
                         if isNewPost {

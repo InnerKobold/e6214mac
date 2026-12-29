@@ -9,6 +9,8 @@ struct PostThumbnailCard: View {
     let onToggleFavorite: () -> Void
     let onQuickDownload: () -> Void
     let onSaveAs: () -> Void
+    var assignedFolderSaveTitle: String? = nil
+    var onQuickSaveToAssignedFolder: (() -> Void)? = nil
 
     @ObservedObject private var settings = AppSettings.shared
     @ViewState private var isHovered = false
@@ -260,6 +262,14 @@ struct PostThumbnailCard: View {
                 onQuickDownload()
             } label: {
                 Label("Quick Save to Downloads", systemImage: "arrow.down.circle")
+            }
+
+            if let assignedFolderSaveTitle, let onQuickSaveToAssignedFolder {
+                Button {
+                    onQuickSaveToAssignedFolder()
+                } label: {
+                    Label(assignedFolderSaveTitle, systemImage: "folder.badge.plus")
+                }
             }
 
             Button {
