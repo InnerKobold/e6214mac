@@ -6,10 +6,13 @@ A native macOS application built with SwiftUI & AppKit for browsing uploads on *
 
 ## Releases
 
-### Latest Release: **v1.10.4**
-- **GitHub Release Page**: [Release v1.10.4](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.4)
+### Latest Release: **v1.10.5**
+- **GitHub Release Page**: [Release v1.10.5](https://github.com/InnerKobold/e6214mac/releases/tag/v1.10.5)
 - **Standalone macOS App Bundle**: [`E621Browser.app`](./E621Browser.app)
 - **Downloadable `.app` Archive (Recommended for Browser Download)**: [`E621Browser-macOS.zip`](./E621Browser-macOS.zip) *(extract to get `E621Browser.app` with executable permissions preserved)*
+
+#### What's New in v1.10.5
+- **Saved Pool Browser Scroll Position**: Returning to the **Pool Browser** list after viewing a pool now restores your exact place on the page instead of jumping back to the top (while searches, filters, sorting, and page turns still cleanly scroll to the top).
 
 #### What's New in v1.10.4
 - **Followed Tags Context Menu Quick Save Fix**: Right-clicking a post in **Followed Tags** and selecting **Quick Save to Downloads** now saves directly to your Downloads folder without prompting to assign a tag folder; if the followed tag already has a designated folder assigned, a separate **Quick Save to `<Folder>`** option appears alongside it.

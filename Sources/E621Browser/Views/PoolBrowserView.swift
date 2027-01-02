@@ -152,6 +152,8 @@ struct PoolCardView: View {
         .zIndex(isHovered ? 50 : 0)
         .contentShape(Rectangle())
         .onTapGesture {
+            isHovered = false
+            loadHighResCover = false
             onOpenPool()
         }
         .onHover { hovering in
@@ -171,6 +173,8 @@ struct PoolCardView: View {
         }
         .contextMenu {
             Button {
+                isHovered = false
+                loadHighResCover = false
                 onOpenPool()
             } label: {
                 Label("Open Pool Reader (\(pool.postCount) pages)", systemImage: "book.pages")
@@ -214,15 +218,21 @@ struct PoolBrowserView: View {
     @ObservedObject var massDownloaderVM: MassDownloaderViewModel
     @ObservedObject var settings = AppSettings.shared
     @Binding var showInspector: Bool
+    @ViewState private var needsFallbackScrollRestore = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             LiquidGlassCanvasBackground()
 
+            poolDirectoryContent
+                .opacity(poolVM.activePool == nil ? 1 : 0)
+                .allowsHitTesting(poolVM.activePool == nil)
+                .disabled(poolVM.activePool != nil)
+                .accessibilityHidden(poolVM.activePool != nil)
+
             if let activePool = poolVM.activePool {
                 activePoolReaderContent(for: activePool)
-            } else {
-                poolDirectoryContent
+                    .zIndex(1)
             }
         }
         .task {
@@ -271,36 +281,71 @@ struct PoolBrowserView: View {
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 55), spacing: 16)],
-                            spacing: 16
-                        ) {
-                            ForEach(poolVM.pools) { pool in
-                                PoolCardView(
-                                    pool: pool,
-                                    coverPost: poolVM.coverPostsByPoolId[pool.id].flatMap { settings.isPostBlacklisted($0) ? nil : $0 },
-                                    isFollowed: AppSettings.shared.isFollowingPool(pool.id),
-                                    onOpenPool: {
-                                        poolVM.openPool(pool)
-                                    },
-                                    onToggleFollowPool: {
-                                        browserVM.toggleFollowPool(pool)
-                                    },
-                                    onMassDownloadPool: {
-                                        sendPoolToMassDownloader(pool)
-                                    },
-                                    onSearchPoolInGrid: {
-                                        browserVM.searchForTag("pool:\(pool.id)")
-                                    }
-                                )
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: browserVM.thumbnailSize, maximum: browserVM.thumbnailSize + 55), spacing: 16)],
+                                spacing: 16
+                            ) {
+                                ForEach(poolVM.pools) { pool in
+                                    PoolCardView(
+                                        pool: pool,
+                                        coverPost: poolVM.coverPostsByPoolId[pool.id].flatMap { settings.isPostBlacklisted($0) ? nil : $0 },
+                                        isFollowed: AppSettings.shared.isFollowingPool(pool.id),
+                                        onOpenPool: {
+                                            poolVM.openPool(pool)
+                                        },
+                                        onToggleFollowPool: {
+                                            browserVM.toggleFollowPool(pool)
+                                        },
+                                        onMassDownloadPool: {
+                                            sendPoolToMassDownloader(pool)
+                                        },
+                                        onSearchPoolInGrid: {
+                                            browserVM.searchForTag("pool:\(pool.id)")
+                                        }
+                                    )
+                                    .id(pool.id)
+                                }
+                            }
+                            .padding(24)
+                        }
+                    }
+                    .id(poolVM.poolsScrollResetToken)
+                    .onAppear {
+                        if let targetPoolId = poolVM.lastOpenedPoolId,
+                           poolVM.pools.contains(where: { $0.id == targetPoolId }) {
+                            if poolVM.activePool == nil {
+                                DispatchQueue.main.async {
+                                    scrollProxy.scrollTo(targetPoolId, anchor: .center)
+                                }
+                                poolVM.clearLastOpenedPoolId()
+                            } else {
+                                needsFallbackScrollRestore = true
+                                DispatchQueue.main.async {
+                                    scrollProxy.scrollTo(targetPoolId, anchor: .center)
+                                }
                             }
                         }
-                        .padding(24)
+                    }
+                    .onChange(of: poolVM.activePool == nil) { _, isDirectoryVisible in
+                        guard isDirectoryVisible else { return }
+                        if needsFallbackScrollRestore {
+                            needsFallbackScrollRestore = false
+                            if let targetPoolId = poolVM.lastOpenedPoolId,
+                               poolVM.pools.contains(where: { $0.id == targetPoolId }) {
+                                DispatchQueue.main.async {
+                                    scrollProxy.scrollTo(targetPoolId, anchor: .center)
+                                }
+                            }
+                        }
+                        poolVM.clearLastOpenedPoolId()
+                    }
+                    .onChange(of: poolVM.poolsScrollResetToken) { _, _ in
+                        needsFallbackScrollRestore = false
                     }
                 }
-                .id(poolVM.poolsScrollResetToken)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

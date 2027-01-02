@@ -22,6 +22,8 @@ final class PoolBrowserViewModel: ObservableObject {
     @Published var activePoolPage: Int = 1
     @Published var isLoadingPoolPosts: Bool = false
 
+    private(set) var lastOpenedPoolId: Int? = nil
+
     private let postsPerPoolPage: Int = 75
     private var hasLoadedInitially: Bool = false
     private var fetchPoolsTask: Task<Void, Never>?
@@ -76,6 +78,7 @@ final class PoolBrowserViewModel: ObservableObject {
                     limit: 36
                 )
                 guard !Task.isCancelled else { return }
+                self.lastOpenedPoolId = nil
                 self.pools = fetchedPools
                 self.poolsScrollResetToken &+= 1
                 self.isLoadingPools = false
@@ -138,11 +141,18 @@ final class PoolBrowserViewModel: ObservableObject {
     // MARK: - Pool Reader (Ordered Pages inside a Pool)
 
     func openPool(_ pool: E621Pool) {
+        if pools.contains(where: { $0.id == pool.id }) {
+            lastOpenedPoolId = pool.id
+        }
         activePool = pool
         activePoolPage = 1
         Task {
             await loadActivePoolPosts()
         }
+    }
+
+    func clearLastOpenedPoolId() {
+        lastOpenedPoolId = nil
     }
 
     func openPoolById(_ poolId: Int) {
